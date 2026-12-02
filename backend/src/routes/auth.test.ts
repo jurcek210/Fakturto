@@ -11,6 +11,7 @@ import { INVALID_LOGIN, REFRESH_COOKIE } from "./auth.js";
 const PASSWORD = "Testno-geslo-123";
 const activeEmail = `vitest-${randomUUID()}@fakturko.test`;
 const inactiveEmail = `vitest-${randomUUID()}@fakturko.test`;
+const noPasswordEmail = `vitest-${randomUUID()}@fakturko.test`;
 
 // Returns the refresh cookie ("refresh_token=…") from a response, if it was set
 const refreshCookie = (res: request.Response) => {
@@ -29,13 +30,14 @@ beforeAll(async () => {
     data: [
       { email: activeEmail, passwordHash, fullName: "Vitest Aktiven", firmRole: "ACCOUNTANT" },
       { email: inactiveEmail, passwordHash, fullName: "Vitest Neaktiven", isActive: false },
+      { email: noPasswordEmail, passwordHash: null, fullName: "Vitest Brez Gesla" },
     ],
   });
 });
 
 // After all tests: remove ONLY the users (and their tokens) the tests created
 afterAll(async () => {
-  const where = { email: { in: [activeEmail, inactiveEmail] } };
+  const where = { email: { in: [activeEmail, inactiveEmail, noPasswordEmail] } };
   await prisma.refreshToken.deleteMany({ where: { user: where } });
   await prisma.user.deleteMany({ where });
   await prisma.$disconnect();
@@ -80,6 +82,14 @@ describe("POST /api/auth/login", () => {
     const res = await request(app).post("/api/auth/login").send({ email: activeEmail });
 
     expect(res.status).toBe(400);
+  });
+
+  it("rejects a passwordless account even when the supplied password matches the dummy hash", async () => {
+    const res = await login(noPasswordEmail, "dummy-password-for-timing");
+
+    expect(res.status).toBe(401);
+    expect(res.body).toEqual({ error: INVALID_LOGIN });
+    expect(refreshCookie(res)).toBeUndefined();
   });
 });
 

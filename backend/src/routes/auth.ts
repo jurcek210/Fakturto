@@ -1,13 +1,16 @@
 import { createHash, randomBytes } from "node:crypto";
 import argon2 from "argon2";
-import { Router, type Response } from "express";
+import { json, Router, type RequestHandler, type Response } from "express";
 import jwt from "jsonwebtoken";
 import { z } from "zod";
 import { config } from "../config.js";
 import { prisma } from "../db.js";
 import type { User } from "../generated/prisma/client.js";
+import { limitRegistrationRequests } from "../middleware/registrationRateLimit.js";
+import { acceptInvitation, InvitationError, invitationTokenPattern } from "../userInvitations.js";
 
 export const authRouter = Router();
+export const registrationRouter = Router();
 
 const ACCESS_TOKEN_TTL = "15m";
 const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -19,6 +22,79 @@ const loginSchema = z.object({
   email: z.string().trim().toLowerCase(),
   password: z.string(),
 });
+
+export const INVALID_INVITATION = "Povabilo ni veljavno. Obrnite se na administratorja.";
+
+const registrationSchema = z
+  .strictObject({
+    token: z.string().regex(invitationTokenPattern),
+    fullName: z.string().trim().min(1).max(200),
+    email: z.string().trim().toLowerCase().max(254).pipe(z.email()),
+    password: z.string().min(10).max(128),
+    passwordConfirmation: z.string().max(128),
+  })
+  .refine(({ password, passwordConfirmation }) => password === passwordConfirmation, {
+    path: ["passwordConfirmation"],
+    message: "Gesli se ne ujemata",
+  });
+
+const parseRegistrationJson = json({ limit: "4kb", inflate: false });
+const registrationBody: RequestHandler = (req, res, next) => {
+  if (!req.is("application/json")) {
+    res.status(415).json({ error: "Zahtevana je vsebina application/json" });
+    return;
+  }
+  parseRegistrationJson(req, res, (error?: unknown) => {
+    if (!error) {
+      next();
+      return;
+    }
+    const status = typeof error === "object" && "status" in error ? error.status : undefined;
+    if (status === 413) {
+      res.status(413).json({ error: "Zahteva je prevelika" });
+      return;
+    }
+    if (status === 415) {
+      res.status(415).json({ error: "Nepodprto kodiranje zahteve" });
+      return;
+    }
+    res.status(400).json({ error: "Neveljavna zahteva JSON" });
+  });
+};
+
+registrationRouter.post(
+  "/register",
+  limitRegistrationRequests,
+  registrationBody,
+  async (req, res) => {
+    const parsed = registrationSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: "Neveljavni podatki",
+        details: z.flattenError(parsed.error).fieldErrors,
+      });
+      return;
+    }
+    const { token, fullName, email, password } = parsed.data;
+    try {
+      await acceptInvitation({ token, fullName, email, password });
+    } catch (error) {
+      if (error instanceof InvitationError && error.code === "INVALID_INVITATION") {
+        res.status(400).json({ error: INVALID_INVITATION });
+        return;
+      }
+      if (error instanceof InvitationError && error.code === "RETRY_LATER") {
+        res.status(503).json({ error: "Poskusite znova pozneje" });
+        return;
+      }
+      // The original error can contain inputs to a database operation.
+      console.error("Registration failed");
+      res.status(500).json({ error: "Pri registraciji je prišlo do napake" });
+      return;
+    }
+    res.status(204).end();
+  },
+);
 
 // Only the SHA-256 hash of a refresh token is stored in the database
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -85,12 +161,11 @@ authRouter.post("/login", async (req, res) => {
   const { email, password } = parsed.data;
 
   const user = await prisma.user.findUnique({ where: { email } });
-  const valid = user
-    ? await passwordMatches(user.passwordHash, password)
-    : await passwordMatches(await getDummyHash(), password).then(() => false);
+  const passwordHash = user?.passwordHash;
+  const valid = await passwordMatches(passwordHash ?? (await getDummyHash()), password);
 
   // A deactivated user gets the same message as a wrong password
-  if (!user || !valid || !user.isActive) {
+  if (!user || passwordHash == null || !valid || !user.isActive) {
     res.status(401).json({ error: INVALID_LOGIN });
     return;
   }

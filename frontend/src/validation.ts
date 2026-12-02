@@ -2,6 +2,57 @@
 
 export const REQUIRED = "Obvezen podatek";
 
+export type InvitationIdentity = {
+  firstName: string;
+  lastName: string;
+  email: string;
+};
+export type RegistrationForm = InvitationIdentity & {
+  password: string;
+  passwordConfirmation: string;
+};
+
+// Match the address format accepted by the invitation API's z.email().
+const invitationEmailPattern =
+  /^(?:[a-z0-9_'+-]+\.)*[a-z0-9_'+-]*[a-z0-9_+-]@(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$/;
+
+export function invitationIdentity(form: InvitationIdentity) {
+  return {
+    fullName: [form.firstName.trim(), form.lastName.trim()]
+      .filter(Boolean)
+      .join(" "),
+    email: form.email.trim().toLowerCase(),
+  };
+}
+
+export function validateInvitationIdentity(form: InvitationIdentity) {
+  const errors: Partial<Record<keyof InvitationIdentity, string>> = {};
+  const { fullName, email } = invitationIdentity(form);
+  if (!form.firstName.trim()) errors.firstName = REQUIRED;
+  if (!form.lastName.trim()) errors.lastName = REQUIRED;
+  if (fullName.length > 200)
+    errors.lastName = "Ime in priimek imata lahko skupaj največ 200 znakov";
+  if (!email) errors.email = REQUIRED;
+  else if (email.length > 254 || !invitationEmailPattern.test(email)) {
+    errors.email = "Vnesite veljaven e-poštni naslov";
+  }
+  return errors;
+}
+
+export function validateRegistration(form: RegistrationForm) {
+  const errors: Partial<Record<keyof RegistrationForm, string>> =
+    validateInvitationIdentity(form);
+  if (!form.password) errors.password = REQUIRED;
+  else if (form.password.length < 10 || form.password.length > 128) {
+    errors.password = "Geslo mora imeti od 10 do 128 znakov";
+  }
+  if (!form.passwordConfirmation) errors.passwordConfirmation = REQUIRED;
+  else if (form.passwordConfirmation !== form.password) {
+    errors.passwordConfirmation = "Gesli se ne ujemata";
+  }
+  return errors;
+}
+
 // IBAN check digits (ISO 13616): first 4 characters to the end, letters → numbers, mod 97 must be 1
 export function isValidIban(value: string) {
   const iban = value.replace(/\s+/g, "").toUpperCase();

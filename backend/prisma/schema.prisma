@@ -49,7 +49,7 @@ enum DocumentKind {
 model User {
   id           String    @id @default(uuid()) @db.Uuid
   email        String    @unique
-  passwordHash String    @map("password_hash")
+  passwordHash String?   @map("password_hash")
   fullName     String    @map("full_name")
   firmRole     FirmRole? @map("firm_role")
   isActive     Boolean   @default(true) @map("is_active")
@@ -64,6 +64,7 @@ model User {
   uploadedDocuments Document[]
   notifications     Notification[]
   refreshTokens     RefreshToken[]
+  invitation        UserInvitation?
 
   @@map("users")
 }
@@ -205,4 +206,24 @@ model RefreshToken {
 
   @@index([userId])
   @@map("refresh_tokens")
+}
+
+model RegistrationRateLimit {
+  id         Int        @id
+  attemptsAt DateTime[] @map("attempts_at") @db.Timestamptz(3)
+
+  @@map("registration_rate_limit")
+}
+
+model UserInvitation {
+  userId     String    @id @map("user_id") @db.Uuid
+  email      String
+  tokenHash  String?   @unique @map("token_hash") @db.Char(64)
+  issuedAt   DateTime  @map("issued_at") @db.Timestamptz
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_invitations")
 }
