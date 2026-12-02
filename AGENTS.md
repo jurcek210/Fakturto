@@ -125,6 +125,16 @@ Ne dostopaj do produkcijskih podatkov ali dejanskih računov.
 Ne izvajaj produkcijskih migracij, seeda ali deploymenta.
 Ne obidi sandboxa ali nastavljenih varnostnih omejitev.
 
+### Codex CLI na Windows
+
+- Zaženi Codex iz korena repozitorija. Zaupaj projektni plasti in po pregledu potrdi hook v meniju `/hooks`.
+- Projektni profil omeji sandboxirane ukaze na zapisovanje v workspace, izklopi omrežje in za razširitve zahteva ročno odobritev.
+- Profil zavrne branje in zapis za navedene vzorce poverilnic. `.env.example` je berljiv, CI/CD, migracije in navedene konfiguracije pa so samo za branje.
+- Pravila `.codex/rules/` blokirajo ujemajoče se predpone, tudi vse `git push` in `docker compose down`. Nizi v skriptah in druge oblike ukazov zahtevajo upoštevanje zgornjih navodil.
+- PostToolUse lint preveri urejene `.ts` in `.tsx` v `frontend/src/` in `backend/src/` z lokalnim ESLintom brez samodejnih popravkov. Rezultate vrne agentu.
+- Hook spremlja `apply_patch`, `Edit` in `Write`. Urejanje prek lupine in zunanji urejevalniki zahtevajo ročni zagon linta. Hook ne nadomesti preverjanj iz razdelka 5.
+- Za druga imena poverilnic in poti produkcijske konfiguracije veljajo zgornja navodila. Zaupanje projekta ni dovoljenje za dostop do skrivnosti.
+
 ## 9. Razvojni proces
 
 - Delaj v ločeni Git veji in ohrani spremembe uporabnika.

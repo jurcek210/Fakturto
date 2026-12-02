@@ -1,0 +1,12 @@
+# Push in Compose down sta blokirana v celoti zaradi položaja opcijskih argumentov.
+prefix_rule(pattern = ["rm","-rf"], decision = "forbidden", match = ["rm -rf dummy"])
+prefix_rule(pattern = ["rm","-fr"], decision = "forbidden", match = ["rm -fr dummy"])
+prefix_rule(pattern = ["rm","--recursive"], decision = "forbidden", match = ["rm --recursive --force dummy"])
+prefix_rule(pattern = [["Remove-Item","remove-item","rm","ri","rmdir","rd","del","erase"],["-Recurse","-recurse","-r","-Force","-force"]], decision = "forbidden", match = ["Remove-Item -Recurse -Force dummy"])
+prefix_rule(pattern = [["git","git.exe"],"push"], decision = "forbidden", match = ["git push origin HEAD --force"])
+prefix_rule(pattern = [["git","git.exe"],"reset","--hard"], decision = "forbidden", match = ["git reset --hard"])
+prefix_rule(pattern = [["prisma","prisma.cmd"],"migrate","reset"], decision = "forbidden", match = ["prisma migrate reset"])
+prefix_rule(pattern = [["npx","npx.cmd"],"prisma","migrate","reset"], decision = "forbidden", match = ["npx prisma migrate reset"])
+prefix_rule(pattern = [["npm","npm.cmd"],"exec","--","prisma","migrate","reset"], decision = "forbidden", match = ["npm exec -- prisma migrate reset"])
+prefix_rule(pattern = [["docker","docker.exe"],"compose","down"], decision = "forbidden", match = ["docker compose down -v"])
+prefix_rule(pattern = [["docker-compose","docker-compose.exe"],"down"], decision = "forbidden", match = ["docker-compose down --volumes"])
