@@ -1,10 +1,79 @@
 import { describe, it, expect } from "vitest";
 import {
   isValidIban,
+  invitationIdentity,
   normalizeAmount,
   validateInvoiceForm,
+  validateRegistration,
   type InvoiceForm,
 } from "./validation";
+
+describe("Validacija registracije", () => {
+  const form = {
+    firstName: " Ana ",
+    lastName: " Novak ",
+    email: " ANA@Example.test ",
+    password: " 12345678 ",
+    passwordConfirmation: " 12345678 ",
+  };
+
+  it("normalizira naslov in ime ter sprejme geslo z natanko desetimi znaki", () => {
+    expect(invitationIdentity(form)).toEqual({
+      fullName: "Ana Novak",
+      email: "ana@example.test",
+    });
+    expect(validateRegistration(form)).toEqual({});
+  });
+
+  it("označi vsa manjkajoča polja", () => {
+    expect(
+      validateRegistration({
+        firstName: " ",
+        lastName: "",
+        email: " ",
+        password: "",
+        passwordConfirmation: "",
+      }),
+    ).toEqual({
+      firstName: "Obvezen podatek",
+      lastName: "Obvezen podatek",
+      email: "Obvezen podatek",
+      password: "Obvezen podatek",
+      passwordConfirmation: "Obvezen podatek",
+    });
+  });
+
+  it("preveri mejne dolžine in dobesedno ujemanje gesel", () => {
+    const password = "a".repeat(128);
+    expect(
+      validateRegistration({
+        ...form,
+        firstName: "a".repeat(194),
+        password,
+        passwordConfirmation: password,
+      }),
+    ).toEqual({});
+    expect(
+      validateRegistration({
+        ...form,
+        firstName: "a".repeat(195),
+        email: "ana..novak@example.test",
+        password: password + "a",
+      }),
+    ).toEqual({
+      lastName: expect.any(String),
+      email: expect.any(String),
+      password: expect.any(String),
+      passwordConfirmation: expect.any(String),
+    });
+    expect(
+      validateRegistration({
+        ...form,
+        passwordConfirmation: form.password.trim(),
+      }),
+    ).toEqual({ passwordConfirmation: "Gesli se ne ujemata" });
+  });
+});
 
 describe("Preverjanje IBAN", () => {
   it("sprejme veljaven slovenski IBAN", () => {

@@ -1,6 +1,6 @@
 # 001 – Registracija novih uporabnikov
 
-**Status:** Poslovne zahteve potrjene, tehnična odločitev odprta
+**Status:** Implementirano in lokalno preverjeno. Produkcijska preverjanja so odprta.
 
 ## 1. Namen funkcionalnosti
 
@@ -8,7 +8,7 @@ Povabljena oseba si nastavi geslo in aktivira račun, ki ga je zanjo pripravil a
 
 [US-09](../../05-uporabniske-zgodbe.md) in [arhitektura](../../04-arhitektura-in-tehnoloski-sklad.md) določata, da račune ustvarja administrator. Skladno z US-09 administrator ob ustvarjanju računa uporabnika stranke izbere vsaj eno obstoječe podjetje. V tem obsegu administrator povezavo posreduje ročno. Registracijska stran je dosegljiva brez prijave, aktivacija pa zahteva veljavno povabilo.
 
-Obstoječa implementacija že omogoča prijavo z e-pošto in geslom, preverjanje gesla z Argon2, obnavljanje seje in odjavo. Zaledje preverja aktivnost uporabnika, vlogo in članstvo pri dostopu do podatkov. Registracijska stran, uporabniška pot za ustvarjanje računov in sprejem povabila še niso implementirani. [Prijava v zaledju](../../../backend/src/routes/auth.ts) · [Usmerjanje v odjemalcu](../../../frontend/src/main.tsx) · [Pravila dostopa](../../../backend/src/access.ts)
+Registracijska stran in skrbniška pot za povabila uporabljata obstoječo prijavo z e-pošto in Argon2 ter obstoječa pravila za vloge, članstva in stanje računa. [Prijava v zaledju](../../../backend/src/routes/auth.ts) · [Usmerjanje v odjemalcu](../../../frontend/src/main.tsx) · [Pravila dostopa](../../../backend/src/access.ts)
 
 ## 2. Uporabniška zgodba
 
@@ -54,14 +54,10 @@ Kot povabljeni uporabnik želim brez prijave odpreti povezavo iz povabila, vnest
 - Zaledje izdajo povabila omeji na aktivne administratorje in za vsak zaščiten dostop ohrani preverjanje vloge ter članstva. Odjemalec ne more nastaviti polj za pravice, članstva ali aktivnost.
 - Povabilo je nepredvidljivo ali kriptografsko podpisano, namensko vezano na pripravljeni račun, naslov, iztek in trenutno stanje povabila. Preverjanje enkratnosti upošteva sočasnost, ponovno izdajo in poznejšo deaktivacijo. Povabilo ne daje pravic prijavne seje.
 - Geslo se zgoščuje z obstoječim Argon2. Zahteve v produkciji potujejo prek HTTPS. Povezava je prikazana pooblaščenemu administratorju ob izdaji ali ponovni izdaji. Povezave, skrivnosti povabil, gesla in njihove zgoščene vrednosti se ne zapisujejo v dnevnike. Gesla in njihove zgoščene vrednosti se ne vračajo v odgovorih. Registracijska stran prepreči posredovanje povezave zunanjim storitvam.
-- Zaledje omeji velikost in pogostost registracijskih zahtev pred stroškovno zahtevnim zgoščevanjem. Neprijavljenim osebam ne razkriva obstoja računov ali podrobnosti o napakah strežnika.
+- Zaledje pred branjem telesa uveljavi skupno drsečo kvoto 20 registracijskih zahtev v 60 sekundah za vse instance, neodvisno od posredovanih HTTP glav. Izčrpana kvota vrne `429` z `Retry-After`, nedosegljiva baza pa `503`. Zaledje pred zgoščevanjem omeji tudi velikost telesa. Neprijavljenim osebam ne razkriva obstoja računov ali podrobnosti o napakah strežnika.
 
 ## 8. Omejitve in obseg funkcionalnosti
 
 Obseg zajema ustvarjanje računa uporabnika stranke s članstvi, izdajo in ponovno izdajo povezave za ročno posredovanje, sprejem povabila brez prijave ter aktivacijo in prijavo prek obstoječega toka. Javna samoregistracija, samodejno pošiljanje elektronske pošte, ustvarjanje privilegiranih računov, poznejše upravljanje članstev, ustvarjanje podjetij in ponastavitev gesla so zunaj obsega.
 
-Obstoječi model `User` podpira enolično e-pošto, obvezno zgoščeno geslo, neaktivnost in prazno vlogo. Članstva podpira `ClientMembership`. Shema nima namenske evidence povabil. [Podatkovni model](../../03-podatkovni-model.md) · [ADR-0001](../../adr/0001-postgresql-kot-podatkovna-baza.md) · [Prisma shema](../../../backend/prisma/schema.prisma)
-
-### Odprta tehnična odločitev za `plan.md`
-
-V načrtu je treba določiti, kako trajno in varno hraniti stanje povabila, razlikovati račun, ki čaka na prvo aktivacijo, od pozneje deaktiviranega računa ter zagotoviti iztek, enkratno uporabo in takojšnjo razveljavitev pri ponovni izdaji. Odločitev mora zajeti tudi sočasno aktivacijo in ponovno izdajo. Če obstoječa shema teh jamstev ne omogoča, naj načrt predvidi namensko evidenco povabil in migracijo. Varnostna jamstva imajo prednost pred izogibanjem migraciji.
+Pred prvo aktivacijo ima `User` prazno geslo in vlogo, podjetja pa so povezana prek `ClientMembership`. `UserInvitation` hrani stanje povabila tudi po porabi, `RegistrationRateLimit` pa skupno registracijsko kvoto. Transakcijski postopek in migraciji opisuje [tehnični načrt](plan.md).

@@ -4,7 +4,7 @@
 
 Administrator ustvari neaktiven račun uporabnika stranke z najmanj enim članstvom in prejme povezavo za ročno posredovanje. PostgreSQL hrani stanje povabila. Prejemnik brez prijave odda podatke in geslo, zaledje pa v eni transakciji porabi povabilo in aktivira račun. Uporabnik nato uporabi obstoječo prijavo. [Potrjena specifikacija](spec.md)
 
-## 2. Obstoječa implementacija
+## 2. Izhodišče pred implementacijo registracije
 
 - Express priklopi usmerjevalnike za avtentikacijo, stranke in račune v `app.ts`. `auth.ts` normalizira e-pošto, preverja Argon2 in aktivnost računa ter izdaja JWT in rotacijski osvežitveni piškotek. Poti za registracijo in povabila še ni.
 - `requireAuth` iz baze znova prebere uporabnika in njegovo vlogo. `requireRole` omejuje dejanja, `clientScope` in `invoiceScope` pa omejujeta dostop do zapisov. Prazna vloga `firmRole` pomeni uporabnika stranke, katerega dostop izhaja iz `ClientMembership`.
@@ -71,7 +71,8 @@ Ponovna izdaja za isti čakajoči račun zamenja zgoščeno vrednost in čase. A
 
 - Skrbniške poti preverijo trenutno vlogo in aktivnost. Javni obrazec sprejema le podatke za nastavitev gesla. Obstoječi filtri dostopa še naprej veljajo tudi pri neposrednem dostopu do računov in datotek. [ADR-0006](../../adr/0006-lokalni-disk-za-mvp.md)
 - Produkcijske povezave uporabljajo HTTPS. Fragment prepreči pošiljanje žetona v HTTP URL. API, odjemalec in morebitna telemetrija izpustijo telesa zahtevkov, žetone, povezave, gesla in zgoščene vrednosti. Občutljivi odzivi imajo `Cache-Control: no-store`. Na registracijski strani uporabi politiko brez napotitelja in brez zunanjih skript.
-- Pred Argon2 omeji telo javne poti in pogostost zahtev. Če se omejitev velikosti izvaja na Expressu, namesti namenski parser pred splošnim `express.json()`. Omejevalnik mora imeti omejen pomnilnik in pravilno obravnavati posrednike. Pred uvedbo potrdi zaporedje Vercel–Render in vir identitete odjemalca. Ne zaupaj neposredno glavi `X-Forwarded-For`.
+- Pred namenskim parserjem JSON in Argon2 uveljavi drsečo kvoto 20 zahtev v 60 sekundah. V kratki transakciji zakleni edino vrstico namenske tabele PostgreSQL in po pridobitvi zaklepa preberi čas baze. Odstrani potekle vnose ob naslednjem sprejemu in hrani največ 20 časovnih oznak. Kvoto si delijo vse instance in obe vstopni poti. Omejevalnik ne bere posredovanih HTTP glav. Vse zahteve uporabljajo isto kvoto, zato jo lahko začasno izčrpa en odjemalec. Namenski parser velikosti 4 KiB ostane pred splošnim `express.json()`.
+- Pred zagonom nove različice uporabi migracijo. Sočasne zahteve preveri z dejansko lokalno bazo, izpad pa s simulirano zavrnitvijo transakcije.
 
 ## 11. Načrt testov
 
@@ -84,7 +85,7 @@ Ponovna izdaja za isti čakajoči račun zamenja zgoščeno vrednost in čase. A
 
 | Področje | Nove ali spremenjene datoteke v fazi implementacije |
 | --- | --- |
-| Podatki | `backend/prisma/schema.prisma`, nova `backend/prisma/migrations/<čas>_user_invitations/migration.sql` po izrecni odobritvi. Prisma Client se generira z obstoječim ukazom. |
+| Podatki | `backend/prisma/schema.prisma` ter migraciji `20261202133000_user_invitations` in `20261202180000_registration_rate_limit`. Prisma Client se generira z obstoječim ukazom. |
 | Backend | `backend/src/app.ts`, `backend/src/routes/auth.ts`, nova `backend/src/routes/users.ts`, `backend/src/userInvitations.ts`, pripadajoči `userInvitations.test.ts` in `routes/users.test.ts`, dopolnjen `routes/auth.test.ts`. |
 | Frontend | `frontend/src/main.tsx`, `frontend/src/Layout.tsx`, novi strani `pages/UserInvitationsPage.tsx` in `pages/RegisterPage.tsx`, validacija in testi ob kodi po vzorcu `frontend/src/validation.test.ts`. |
 
@@ -104,5 +105,38 @@ Ponovna izdaja za isti čakajoči račun zamenja zgoščeno vrednost in čase. A
 
 - Potrditi je treba namenski model, nullable `passwordHash` in SQL indeks nad normalizirano e-pošto. Pred uvedbo je treba z odobrenim postopkom določiti, kako obravnavati morebitne stare konflikte naslovov brez samodejnega združevanja računov. Obstoječe tipe in klice Prisma preveri tudi v seedu in stari različici aplikacije, brez zagona seeda.
 - Potrditi je treba omejitev izbire na aktivna podjetja. Če se podjetje deaktivira po izdaji povabila, predlog ohrani članstvo in uporabi obstoječa pravila dostopa, vključno z omejitvijo nalaganja računov za neaktivno podjetje.
-- Potrditi je treba omejitve pogostosti in način njihove uveljavitve glede na dejansko število instanc ter verigo posrednikov. Pri več instancah je potreben skupni vir omejitev ali preverjena omejitev na robu. Morebitno spremembo varnostne ali uvedbene konfiguracije je treba odobriti ločeno.
+- Na uvedbenem okolju še ostajata odprti potrditvi dejanske verige posrednikov in števila instanc. Skupna kvota PostgreSQL je zasnovana tako, da od teh podatkov ni odvisna.
 - Pred integracijskim zagonom je potrebna potrjena namenska lokalna baza. Sprememba sheme in migracija zahtevata izrecno odobritev pred implementacijo.
+
+## 16. Preverjanje pred produkcijsko uvedbo
+
+1. **Render.** V storitvi za backend na strani **Compute** zabeleži število instanc in nastavitve samodejnega skaliranja, če je vključeno. V **Events** oziroma **Deploys** preveri trenutno različico, zadnjo uspešno uvedbo in zdravje storitve. Potrdi, da vse instance uporabljajo isto PostgreSQL bazo, in preveri HTTPS na neposrednem naslovu storitve. Uporabi obstoječo pot `GET /health` za preverjanje dosegljivosti. Število instanc za to preverjanje samo zabeleži. [Render Scaling](https://render.com/docs/scaling) · [Render Deploys](https://render.com/docs/deploys)
+2. **Vercel.** V produkcijskem projektu preveri aktivno uvedbo, domeno in izvorno različico. Primerjaj usmeritev `/api/:path*` iz `frontend/vercel.json` z naslovom storitve Render. V brskalniku preveri HTTPS in polje **Network**. Zahteva naj ostane na izvoru frontenda, Vercel pa jo posreduje na Render brez preusmeritve brskalnika. Dnevnik zunanjega izvora na Vercelu poveži z zapisom Render za isto pot, čas in status. Zabeleži tudi, ali je neposredni naslov Render javno dosegljiv. [Vercel Rewrites](https://vercel.com/docs/routing/rewrites) · [Render Logs](https://render.com/docs/logging)
+3. **Varnost toka.** Celoten tok in `429` preveri na odobrenem predprodukcijskem okolju z namensko bazo in sintetičnimi podatki. Preveri `Retry-After`, `Cache-Control: no-store` in skupno kvoto prek obeh vstopnih poti. Preveri, da fragment izgine iz naslova, obrazec ne nalaga zunanjih skript in uporablja `no-referrer`. V dnevnikih Vercela, Renderja in povezanih odtokih oziroma telemetriji preveri, da ni registracijskih povezav, teles zahtev, gesel, žetonov, njihovih zgoščenih vrednosti ali avtorizacijskih glav. V dokazila zapiši čas, pot in status brez vsebine zahtev. [Vercel Runtime Logs](https://vercel.com/docs/logs/runtime) · [Vercel Log Drains](https://vercel.com/docs/drains/reference/logs) · [Render Logs](https://render.com/docs/logging)
+4. **Baza pred migracijo.** Odgovorna oseba naj potrdi ciljno instanco, ime baze, shemo in uporabniško vlogo samo za branje. V odobrenem odjemalcu za PostgreSQL izvede spodnji pregled. Ukaz uporabi za shemo `public`, ko je potrjeno, da je cilj migracije prav ta shema. Poizvedba za dvojnike uporablja isti izraz kot migracija in vrne samo število skupin. Ob časovni prekoračitvi, dvojnikih ali nerešeni migraciji naj uvedba počaka na pregled. Uskladitev naslovov je ločena od tega preverjanja. [Prisma Migrate Resolve](https://docs.prisma.io/docs/cli/migrate/resolve)
+
+```sql
+BEGIN READ ONLY;
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '20s';
+
+SELECT current_database(), current_user, current_setting('server_version');
+
+SELECT count(*) AS duplicate_normalized_email_groups
+FROM (
+  SELECT 1
+  FROM public.users
+  GROUP BY lower(btrim(email))
+  HAVING count(*) > 1
+) AS duplicate_groups;
+
+SELECT migration_name, started_at, finished_at, rolled_back_at
+FROM public._prisma_migrations
+ORDER BY started_at, migration_name;
+
+ROLLBACK;
+```
+
+Pričakovano število skupin dvojnikov je `0`. Pred prvo uvedbo registracije morata biti prejšnji migraciji zaključeni, novi migraciji pa čakajoči. Zapis z vrednostma `finished_at IS NULL` in `rolled_back_at IS NULL` zahteva pregled. Preveri razpoložljivo varnostno kopijo in načrt obnove, saj migracija za povabila zaklene tabelo uporabnikov in ustvari indeks. Preveri tudi, ali obstajajo aktivni sintetični računi z znanimi prijavnimi podatki. Ročnega produkcijskega postopka seedanja pri uvedbi registracije ne sprožaj.
+
+Cevovod izvede migracije pred sprožitvijo namestitve na Render. Uspešen klic namestitvenega hooka potrjuje sprejem zahteve. Pred potrditvijo produkcijskega toka v Renderju preveri, da je nova različica dejansko aktivna in zdrava. Preizkus povrnitve na različico pred registracijo opravi v predprodukciji tudi z neaktivnim povabljenim računom, ki ima `password_hash = NULL`.

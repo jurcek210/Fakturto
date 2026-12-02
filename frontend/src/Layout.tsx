@@ -29,6 +29,9 @@ export default function Layout() {
         {user?.firmRole && <NavLink to="/payments">Za plačilo</NavLink>}
         <NavLink to="/upload">Naloži račun</NavLink>
         {user?.firmRole === "ADMIN" && <NavLink to="/clients">Stranke</NavLink>}
+        {user?.firmRole === "ADMIN" && (
+          <NavLink to="/users/invitations">Povabila</NavLink>
+        )}
         <span style={{ marginLeft: "auto" }}>{user?.fullName}</span>
         <button onClick={handleLogout}>Odjava</button>
       </header>

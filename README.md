@@ -83,9 +83,9 @@ Rešitev ne nadomešča programa za knjiženje – pokriva korak **pred knjižen
    Seed se izvede samo na prazni bazi. Za ponoven začetek (**izbriše vse podatke**):
    `npx prisma migrate reset`.
 
-   Testni uporabniki: `admin@fakturko.test`, `racunovodja@fakturko.test`, `stranka@fakturko.test`,
-   vsi z geslom `Fakturko123!` (samo za lokalni razvoj). Na obstoječi bazi `npm run db:seed`
-   podatkov ne doda, testnim uporabnikom pa nastavi to geslo.
+   Testni uporabniki so `admin@fakturko.test`, `racunovodja@fakturko.test` in `stranka@fakturko.test`.
+   Privzeto sintetično geslo za lokalne podatke določa [seed skripta](backend/prisma/seed.ts).
+   Na obstoječi lokalni bazi ukaz testnim uporabnikom nastavi to geslo brez dodajanja novih podatkov.
 
 6. **Zaženi backend:**
 
@@ -121,6 +121,15 @@ Rešitev ne nadomešča programa za knjiženje – pokriva korak **pred knjižen
 | `npm run db:seed` | Polnjenje prazne baze s testnimi podatki |
 | `npm test` | Zagon avtomatskih testov (potrebuje zagnano bazo) |
 | `npx prisma studio` | Pregled podatkov v brskalniku |
+
+## Registracija prek povabila
+
+1. Prijavi se kot administrator in odpri **Povabila**. Vnesi ime, priimek in e-pošto prejemnika ter izberi vsaj eno aktivno podjetje.
+2. Ustvari povabilo, kopiraj registracijsko povezavo in jo zasebno posreduj prejemniku. Povezava velja 72 ur.
+3. Prejemnik odpre povezavo, vnese e-pošto iz povabila in nastavi geslo z najmanj 10 znaki. Po aktivaciji se prijavi na običajni prijavni strani. Dostop ima do podjetij, izbranih ob izdaji.
+4. Če povezava poteče ali se izgubi, v seznamu čakajočih povabil izberi ponovno izdajo in posreduj novo povezavo. Prejšnja povezava takoj preneha veljati.
+
+Za registracijo morata biti uporabljeni migraciji za povabila in skupno kvoto PostgreSQL. Če prva zazna podvojene normalizirane naslove, je pred nadaljevanjem potrebna uskladitev podatkov in obravnava neuspele migracije v Prisma Migrate. Ob izčrpani kvoti lahko registracijo ponoviš po času, navedenem v glavi `Retry-After`. [Specifikacija registracije](docs/specs/001-user-registration/spec.md)
 
 ## Dokumentacija
 
