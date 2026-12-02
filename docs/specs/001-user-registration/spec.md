@@ -1,6 +1,6 @@
 # 001 – Registracija novih uporabnikov
 
-**Status:** Implementirano in lokalno preverjeno. Produkcijska preverjanja so odprta.
+**Status:** Implementirano, lokalno preverjeno in nameščeno v produkcijo. Osnovni produkcijski tok je ročno potrjen. Dodatna infrastrukturna in varnostna preverjanja ostajajo odprta. [Stanje nalog](tasks.md)
 
 ## 1. Namen funkcionalnosti
 
