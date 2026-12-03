@@ -164,6 +164,41 @@ Repozitorij uporablja strategijo [GitHub Flow](https://docs.github.com/en/get-st
 
 Veja `main` je zaščitena: neposredni push, prisilno prepisovanje zgodovine in brisanje niso dovoljeni, spremembe se združujejo izključno prek pull requestov.
 
+## Agentno programiranje
+
+Pri razvoju registracije prek povabil smo uporabili **OpenAI Codex CLI**, terminalskega programerskega agenta za pregled repozitorija, urejanje kode in izvajanje preverjanj. Projektna navodila določajo dovoljene posege in korake, ki zahtevajo človeško odobritev. [Dokumentacija Codex CLI](https://developers.openai.com/codex/cli)
+
+### Namestitev in zagon na Windows
+
+1. Z nameščenim Node.js in npm v PowerShellu izvedi `npm.cmd install -g @openai/codex` in nato `codex.cmd --version`.
+2. Odpri koren repozitorija Fakturto. Za lokalni ESLint in teste pred zagonom agenta namesti odvisnosti z `npm.cmd ci` v mapah `backend` in `frontend`.
+3. Če potrebuješ GitHub MCP, v isti terminalski seji nastavi žeton po spodnjem postopku. Iz korena repozitorija zaženi `codex.cmd` in ob prvem zagonu sledi navodilom za prijavo.
+4. Preglej projektno konfiguracijo in skript za lint, nato potrdi zaupanje projektu. V meniju `/hooks` po pregledu potrdi projektni hook. Z `/mcp` lahko preveriš, ali je strežnik GitHub na voljo. [Codex MCP](https://developers.openai.com/codex/mcp) · [Codex hooks](https://developers.openai.com/codex/hooks)
+
+### GitHub MCP
+
+Za dostop uporabi GitHubov osebni dostopni žeton z najmanjšimi potrebnimi pravicami za branje tega repozitorija. V PowerShellu 7.2 ali novejšem žeton vnesi prek prikritega poziva. Spremenljivka je na voljo trenutnemu terminalu in njegovim podprocesom.
+
+```powershell
+$env:GITHUB_PERSONAL_ACCESS_TOKEN = Read-Host -MaskInput 'GitHub PAT'
+codex.cmd
+# Ko končaš sejo Codexa:
+Remove-Item Env:GITHUB_PERSONAL_ACCESS_TOKEN
+```
+
+Vrednost žetona hrani zunaj repozitorija. Izogni se zapisu v `.env` ali `.codex/config.toml`, lepljenju v pozive agentu in izpisu v diagnostične dnevnike. Projektna konfiguracija vsebuje samo ime spremenljivke in nastavi GitHub MCP na način samo za branje.
+
+### Projektna navodila in varovala
+
+| Datoteka ali mapa | Vloga |
+|---|---|
+| [`AGENTS.md`](AGENTS.md) | Namen in struktura projekta, razvojni ukazi, konvencije, testi, zaščitene datoteke in postopki odobritve. |
+| [`.agents/skills/`](.agents/skills/) | `add-api-endpoint` vodi načrtovanje, validacijo in avtorizacijo Express poti. `write-tests` vodi enotske in integracijske teste v namenskem okolju ter preverjanje pokritosti. |
+| [`.codex/config.toml`](.codex/config.toml) | Profil dovoljenj za Windows, ročne odobritve, omejitev zapisov na delovno območje, izklop omrežja za sandboxirane ukaze in GitHub MCP. |
+| [`.codex/rules/`](.codex/rules/) | Prepovedi za ujemajoče se predpone ukazov, med drugim `git push`, `git reset --hard`, `prisma migrate reset` in `docker compose down`. |
+| [`.codex/hooks.json`](.codex/hooks.json) in [skript za lint](.codex/hooks/lint-changed-files.mjs) | `PostToolUse` po urejanju z `apply_patch`, `Edit` ali `Write` zažene lokalni ESLint nad spremenjenimi datotekami TypeScript v obeh mapah `src/`. Celovita preverjanja se zaženejo posebej. |
+| [`docs/specs/`](docs/specs/) | Specifikacija registracije, tehnični načrt ter naloge s sprejemnimi kriteriji in evidenco preverjanj. |
+
 ## CI/CD – neprekinjena integracija in dostava
 
 ![CI/CD Status](https://github.com/jurcek210/Fakturto/actions/workflows/ci-cd.yml/badge.svg)

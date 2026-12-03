@@ -140,3 +140,9 @@ ROLLBACK;
 Pričakovano število skupin dvojnikov je `0`. Pred prvo uvedbo registracije morata biti prejšnji migraciji zaključeni, novi migraciji pa čakajoči. Zapis z vrednostma `finished_at IS NULL` in `rolled_back_at IS NULL` zahteva pregled. Preveri razpoložljivo varnostno kopijo in načrt obnove, saj migracija za povabila zaklene tabelo uporabnikov in ustvari indeks. Preveri tudi, ali obstajajo aktivni sintetični računi z znanimi prijavnimi podatki. Ročnega produkcijskega postopka seedanja pri uvedbi registracije ne sprožaj.
 
 Cevovod izvede migracije pred sprožitvijo namestitve na Render. Uspešen klic namestitvenega hooka potrjuje sprejem zahteve. Pred potrditvijo produkcijskega toka v Renderju preveri, da je nova različica dejansko aktivna in zdrava. Preizkus povrnitve na različico pred registracijo opravi v predprodukciji tudi z neaktivnim povabljenim računom, ki ima `password_hash = NULL`.
+
+### Evidenca produkcijske uvedbe
+
+Po poročilu uporabnika je bil PR #12 združen v `main`, cevovod #35 pa je uspešno izvedel vseh sedem faz. Produkcija uporablja Render Free, PostgreSQL 18.7 in Vercel. Prek Vercela po HTTPS so bili uspešno preverjeni prijava administratorja, dostop do povabil, izdaja, aktivacija, prijava novega uporabnika in zavrnitev ponovne uporabe.
+
+Pred migracijo je bilo ugotovljenih 0 skupin podvojenih normaliziranih e-poštnih naslovov. Izdelana je bila varnostna kopija in uspešno je bil prebran seznam vsebine arhiva. Obnova ostaja za preverjanje v ločenem okolju. Odprti so tudi preverjanje dejanskega števila instanc in neposredne poti na Render, popoln pregled produkcijskih dnevnikov in telemetrije ter preverjanje privzetih gesel sintetičnih računov. Podrobna merila so zabeležena pri [T07, T16 in T20](tasks.md).
