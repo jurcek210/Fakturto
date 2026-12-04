@@ -27,6 +27,9 @@ export default function Layout() {
         )}
         {user?.firmRole && <NavLink to="/review">V pregledu</NavLink>}
         {user?.firmRole && <NavLink to="/payments">Za plačilo</NavLink>}
+        {user?.firmRole === "ACCOUNTANT" && (
+          <NavLink to="/invoice-archive">Izvoz arhiva</NavLink>
+        )}
         <NavLink to="/upload">Naloži račun</NavLink>
         {user?.firmRole === "ADMIN" && <NavLink to="/clients">Stranke</NavLink>}
         {user?.firmRole === "ADMIN" && (
@@ -35,7 +38,7 @@ export default function Layout() {
         <span style={{ marginLeft: "auto" }}>{user?.fullName}</span>
         <button onClick={handleLogout}>Odjava</button>
       </header>
-      <main style={{ padding: 16 }}>
+      <main className="app-main">
         <Outlet />
       </main>
     </>

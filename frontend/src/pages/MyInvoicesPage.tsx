@@ -73,6 +73,7 @@ export default function MyInvoicesPage() {
               <th>Znesek</th>
               <th>Rok plačila</th>
               <th>Status</th>
+              <th>Izvirnik</th>
             </tr>
           </thead>
           <tbody>
@@ -86,6 +87,9 @@ export default function MyInvoicesPage() {
                 </td>
                 <td>{formatDate(i.dueDate)}</td>
                 <td>{clientStatusLabel(i)}</td>
+                <td>
+                  <Link to={`/invoices/${i.id}/document`}>Ogled in tisk</Link>
+                </td>
               </tr>
             ))}
           </tbody>

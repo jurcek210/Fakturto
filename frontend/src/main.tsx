@@ -6,6 +6,8 @@ import HomeRedirect from "./components/HomeRedirect";
 import RequireAuth from "./components/RequireAuth";
 import Layout from "./Layout";
 import ClientsPage from "./pages/ClientsPage";
+import InvoiceArchivePage from "./pages/InvoiceArchivePage";
+import InvoiceDocumentPage from "./pages/InvoiceDocumentPage";
 import LoginPage from "./pages/LoginPage";
 import MyInvoicesPage from "./pages/MyInvoicesPage";
 import PaymentsPage from "./pages/PaymentsPage";
@@ -56,6 +58,18 @@ createRoot(document.getElementById("root")!).render(
               }
             />
             <Route path="/upload" element={<UploadPage />} />
+            <Route
+              path="/invoice-archive"
+              element={
+                <RequireAuth roles={["ACCOUNTANT"]}>
+                  <InvoiceArchivePage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="/invoices/:id/document"
+              element={<InvoiceDocumentPage />}
+            />
             <Route
               path="/payments"
               element={
