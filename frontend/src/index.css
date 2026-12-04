@@ -3,6 +3,43 @@ body {
   font-family: system-ui, sans-serif;
 }
 
+.app-main {
+  padding: 16px;
+}
+
+.invoice-image-preview {
+  overflow: auto;
+  height: 75vh;
+  border: 1px solid #ccc;
+}
+
+@media print {
+  body:has(.invoice-print-image) > #root > header,
+  body:has(.invoice-print-image) .invoice-print-controls {
+    display: none;
+  }
+
+  .app-main:has(.invoice-print-image) {
+    padding: 0;
+  }
+
+  .invoice-print-image .invoice-image-preview {
+    height: auto;
+    overflow: visible;
+    border: 0;
+    break-inside: avoid;
+  }
+
+  .invoice-print-image img {
+    display: block;
+    width: auto !important;
+    height: auto;
+    max-width: 100%;
+    max-height: min(90vh, 240mm);
+    margin: 0 auto;
+  }
+}
+
 /* A link or file label that looks like a button */
 .button {
   display: inline-block;

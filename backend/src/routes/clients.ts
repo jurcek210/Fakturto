@@ -5,8 +5,21 @@ import { clientScope } from "../access.js";
 import { prisma } from "../db.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { currentUser, requireAuth, requireRole } from "../middleware/auth.js";
+import { downloadInvoiceArchive } from "./invoiceArchive.js";
 
 export const clientsRouter = Router();
+
+clientsRouter.get(
+  "/:id/invoice-archive",
+  (_req, res, next) => {
+    res.set("Cache-Control", "private, no-store");
+    res.locals.includeAuthErrorCode = true;
+    next();
+  },
+  requireAuth,
+  requireRole("ACCOUNTANT"),
+  downloadInvoiceArchive,
+);
 
 // All client routes need a logged-in user; reading is limited to the user's clients,
 // creating, editing and deactivating is for administrators only

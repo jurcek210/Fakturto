@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router";
 import { apiFetch } from "../auth";
 import MarkPaidDialog from "../components/MarkPaidDialog";
 import {
@@ -206,6 +207,9 @@ export default function PaymentsPage() {
                     {copyButton(i.paymentReference, "Sklic")}
                   </td>
                   <td>
+                    <Link to={`/invoices/${i.id}/document`}>
+                      Ogled in tisk izvirnika
+                    </Link>{" "}
                     <button onClick={() => setPaying(i)}>
                       Označi kot plačano
                     </button>

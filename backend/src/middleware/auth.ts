@@ -11,6 +11,15 @@ declare module "express-serve-static-core" {
   interface Request {
     user?: AuthUser;
   }
+  interface Locals {
+    includeAuthErrorCode?: boolean;
+  }
+}
+
+function sendAuthError(res: Response, status: 401 | 403) {
+  const error = status === 401 ? "Not authenticated" : "Forbidden";
+  const code = status === 401 ? "NOT_AUTHENTICATED" : "FORBIDDEN";
+  res.status(status).json(res.locals.includeAuthErrorCode ? { error, code } : { error });
 }
 
 // Every protected route: valid access token + the user still exists and is active
@@ -28,7 +37,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
 
   const user = userId ? await prisma.user.findUnique({ where: { id: userId } }) : null;
   if (!user || !user.isActive) {
-    res.status(401).json({ error: "Not authenticated" });
+    sendAuthError(res, 401);
     return;
   }
 
@@ -41,7 +50,7 @@ export const requireRole =
   (...roles: Role[]) =>
   (req: Request, res: Response, next: NextFunction) => {
     if (!req.user || !roles.includes(req.user.role)) {
-      res.status(403).json({ error: "Forbidden" });
+      sendAuthError(res, 403);
       return;
     }
     next();

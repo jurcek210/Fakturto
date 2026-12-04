@@ -129,7 +129,14 @@ export default function ReviewPage() {
       <div style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
         <div style={{ flex: "1 1 480px" }}>
           {original ? (
-            <DocumentViewer invoiceId={invoice.id} document={original} />
+            <>
+              <p>
+                <Link to={`/invoices/${invoice.id}/document`}>
+                  Ogled in tisk izvirnika
+                </Link>
+              </p>
+              <DocumentViewer invoiceId={invoice.id} document={original} />
+            </>
           ) : (
             <p>Račun nima izvirnika.</p>
           )}

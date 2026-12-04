@@ -131,6 +131,43 @@ Rešitev ne nadomešča programa za knjiženje – pokriva korak **pred knjižen
 
 Za registracijo morata biti uporabljeni migraciji za povabila in skupno kvoto PostgreSQL. Če prva zazna podvojene normalizirane naslove, je pred nadaljevanjem potrebna uskladitev podatkov in obravnava neuspele migracije v Prisma Migrate. Ob izčrpani kvoti lahko registracijo ponoviš po času, navedenem v glavi `Retry-After`. [Specifikacija registracije](docs/specs/001-user-registration/spec.md)
 
+## Izvoz arhiva stranke (US-16)
+
+1. Prijavi se kot aktiven računovodja in v navigaciji odpri **Izvoz arhiva** (`/invoice-archive`). Izbereš lahko eno aktivno stranko, ki ti je dodeljena.
+2. Vnesi začetni in končni datum ter klikni **Prenesi ZIP**. Obdobje temelji na datumu izdaje, vključuje oba mejna dneva in je lahko enodnevno. Izvoz zajame vse statuse. Računi brez datuma izdaje so izločeni.
+3. Razširi preneseni ZIP. Izvirniki PDF, JPEG in PNG so v mapah `leto/mesec` po datumu izdaje. Imena sledijo vzorcu `<datum izdaje>_<izdajatelj>_<številka računa>.<končnica>`. Pri koliziji imajo razlikovalno pripono. Dokazila o plačilu so izločena.
+
+### CSV in Excel
+
+`racuni.csv` je v korenu ZIP-a in vsebuje po eno vrstico na račun. Stolpci so izdajatelj, številka računa, datum izdaje, rok plačila, znesek, IBAN, sklic, status in datum plačila. Zapis uporablja UTF-8 z BOM, podpičje, decimalno vejico in datume `YYYY-MM-DD`.
+
+V Excelu 365 izberi **Podatki → Iz besedila/CSV**, odpri `racuni.csv` ter izberi UTF-8 in podpičje. V Power Queryju izklopi samodejno zaznavanje vrst ali odstrani korak samodejne pretvorbe. Pred nalaganjem nastavi **številko računa**, **IBAN** in **sklic** na **Besedilo**, da ohraniš vodilne ničle in dolge identifikatorje. Excel lahko pri neposrednem odprtju spremeni prikaz vrednosti ali jih pretvori v datume oziroma števila. Pri potencialno nevarnih besedilnih vrednostih CSV doda začetni tabulator za zaščito pred formulami. Pri namenskem uvozu ga odstrani šele po uvozu polja kot besedila in po dogovorjenem pravilu za zaščitno predpono. Excel jo lahko pri ponovnem shranjevanju spremeni. [Tehnični načrt CSV-ja](docs/specs/002-invoice-archive-export/plan.md#6-csv-in-excel)
+
+### Tisk posameznega izvirnika
+
+V **Mojih računih**, **Za plačilo** ali **Pregledu računa** odpri povezavo za ogled in tisk izvirnika. Za ogled in tisk veljajo obstoječa dovoljenja za dokument. Za PDF izberi **Odpri za tiskanje** in uporabi ikono tiskalnika v brskalnikovem pregledovalniku. Za JPEG in PNG po nalaganju slike klikni **Natisni**. Če brskalnik PDF shrani na disk, ga odpri v pregledovalniku in natisni od tam.
+
+### Omejitve in napake
+
+Trenutne meje enega izvoza so 1000 računov, 4000 izvirnikov, 100 MiB skupne vsebine izvirnikov, 4 MiB CSV-ja in 108 MiB ZIP-a. Na proces je dovoljen en aktiven izvoz na računovodjo in največ dva skupaj. Rok priprave je 90 sekund, rok pošiljanja pa 120 sekund. Meje so uveljavljene v aplikaciji. Meritve prek Vercela in Renderja še niso potrjene.
+
+| Izid | Ravnanje |
+| --- | --- |
+| V obdobju ni računov | Aplikacija prikaže sporočilo in prenosa ne sproži. |
+| Presežena meja ali rok priprave | Izberi krajše obdobje in poskusi znova. |
+| Stranka ni več na voljo | Osveži seznam in preveri dodelitev ali aktivnost stranke. |
+| Izvoz že poteka ali je storitev zasedena | Počakaj na zaključek oziroma poskusi pozneje. |
+| Izvirnik manjka ali je neberljiv | Preveri shrambo izvirnikov. Priprava se ustavi z napako. |
+| Prenos prekineš ali je ZIP nepopoln | Aplikacija arhiva ne shrani. Izvoz lahko ponoviš. |
+
+### Lokalni preizkus in rezultati
+
+- Za US-16 uporabi namenski PostgreSQL 17 na `127.0.0.1:55432` z bazo `fakturto_registration_t01` in ločeno začasno shrambo dokumentov. Pred zagonom prek povezave iz procesa Node.js potrdi bazo, namensko vlogo in različico PostgreSQL. Uporabi sintetično testno stranko, njenega računovodjo in testne dokumente. Povezovalni niz, testni JWT in `UPLOAD_DIR` podaj procesu prek njegovih okoljskih spremenljivk.
+- Za lokalni UI zaženi `npm.cmd run build` in `npm.cmd start` v `backend/` na vratih 3000. V drugem terminalu iz `frontend/` zaženi `npm.cmd run dev -- --host localhost --port 5173 --strictPort` ter odpri `http://localhost:5173/login`. Uporabi isto ločeno shrambo, v kateri so izvirniki testne stranke. Za integracijske teste uporabi varovan zagon z ločeno Vitest konfiguracijo, ki ne nalaga korenskega `.env`, ter svežo začasno shrambo.
+- **Potrjeno avtomatizirano.** Backend 171/171, vključno z 12 integracijskimi testi izvoza, in frontend 55/55. Pokritost vrstic je 91,92 % za backend in 90,23 % za frontend.
+- **Potrjeno ročno lokalno.** Prijava računovodje, dostop do izvoza, izbira stranke in obdobja, prenos ZIP-a, struktura in vsebina ZIP-a ter vsebina CSV-ja. Delovali so tudi ogled in tisk preizkušenega računa, prazno obdobje in obravnava manjkajočih izvirnikov.
+- **Odprto.** Celoten preizkus uvoza in zaščite pred formulami v ciljnem Excelu, tisk vseh dogovorjenih formatov v Chrome in Edge ter meritve na pooblaščeni namestitvi Vercel–Render. [Evidenca nalog in preverjanj](docs/specs/002-invoice-archive-export/tasks.md)
+
 ## Dokumentacija
 
 - [01 – Zasnova rešitve](docs/01-zasnova-resitve.md)
