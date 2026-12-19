@@ -1,0 +1,21 @@
+{
+  "minLines": 5,
+  "minTokens": 50,
+  "mode": "mild",
+  "ignore": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/build/**",
+    "**/out/**",
+    "**/coverage/**",
+    "**/backend/src/generated/**",
+    "**/playwright-report*/**",
+    "**/test-results*/**",
+    "**/blob-report/**",
+    "**/megalinter-reports/**",
+    "**/.sdk-probe/**",
+    "**/eslint.config.*"
+  ],
+  "threshold": 2.5,
+  "format": ["typescript", "tsx", "javascript", "jsx"]
+}

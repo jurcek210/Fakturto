@@ -1,0 +1,5 @@
+# Keep tests in scope. The local launcher stages only selected source files.
+node_modules/
+dist/
+coverage/
+backend/src/generated/

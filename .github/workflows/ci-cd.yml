@@ -267,6 +267,63 @@ jobs:
       pull-requests: write
     uses: ./.github/workflows/e2e-comment.yml
 
+  megalinter:
+    name: megalinter
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install ESLint dependencies
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/quality"
+          for package in frontend backend; do
+            npm ci --prefix "$package" --ignore-scripts --no-audit --no-fund 2>&1 | tee "$RUNNER_TEMP/quality/$package-install.log"
+          done
+      - name: Run MegaLinter against the PR base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          QUALITY_REPORT_DIR: ${{ runner.temp }}/quality
+        shell: bash
+        run: |
+          set -o pipefail
+          node tools/quality/run.mjs "$BASE_SHA" 2>&1 | tee "$QUALITY_REPORT_DIR/run.log"
+      - name: Upload full quality report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: megalinter-report-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality/
+          retention-days: 60
+      - name: Upload bounded comment data
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: megalinter-summary-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality/summary.json
+          retention-days: 60
+
+  megalinter-comment:
+    needs: megalinter
+    if: >-
+      always() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.id == github.event.repository.id &&
+      (needs.megalinter.result == 'success' || needs.megalinter.result == 'failure')
+    permissions:
+      actions: read
+      pull-requests: write
+    uses: ./.github/workflows/megalinter-comment.yml
+
   publish-image:
     name: publish-image
     runs-on: ubuntu-latest
