@@ -1,0 +1,144 @@
+name: E2E PR comment
+
+on:
+  workflow_call:
+  workflow_run:
+    workflows: ["CI/CD Pipeline"]
+    types: [completed]
+
+permissions:
+  actions: read
+  pull-requests: write
+
+jobs:
+  comment:
+    # workflow_call retains the caller's pull_request event.
+    if: >-
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.id == github.event.repository.id) ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.head_repository.id != null &&
+       github.event.workflow_run.head_repository.id != github.event.repository.id)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: e2e-comment-${{ github.event.pull_request.head.repo.id || github.event.workflow_run.head_repository.id }}-${{ github.head_ref || github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
+    steps:
+      - name: Update E2E summary without checking out PR code
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: python
+        run: |
+          import io, json, os, re, zipfile
+          from urllib.parse import urlencode
+          from urllib.request import Request, urlopen
+
+          with open(os.environ["GITHUB_EVENT_PATH"]) as event:
+              payload = json.load(event)
+          if os.environ["GITHUB_EVENT_NAME"] == "pull_request":
+              head = payload["pull_request"]["head"]
+              run = dict(id=int(os.environ["GITHUB_RUN_ID"]), run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]),
+                         head_repository=head["repo"], head_branch=head["ref"], head_sha=head["sha"])
+          else:
+              run = payload["workflow_run"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          api = f"{os.environ['GITHUB_API_URL']}/repos/{repo}"
+          web = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/actions/runs/{run['id']}"
+
+          def request(path, method="GET", body=None, binary=False):
+              data = json.dumps(body).encode() if body else None
+              req = Request(f"{api}/{path}", data=data, method=method)
+              # Artifact downloads redirect to signed storage URLs.
+              req.add_unredirected_header("Authorization", "Bearer " + os.environ["GH_TOKEN"])
+              req.add_header("Accept", "application/vnd.github+json")
+              if body:
+                  req.add_header("Content-Type", "application/json")
+              with urlopen(req, timeout=30) as response:
+                  if binary:
+                      return response.read(2_000_001)
+                  return json.load(response)
+
+          def pages(path):
+              page = 1
+              while True:
+                  items = request(f"{path}?per_page=100&page={page}")
+                  yield from items
+                  if len(items) < 100:
+                      break
+                  page += 1
+
+          # Resolve PRs from GitHub metadata only. Ignore superseded heads.
+          source = run["head_repository"]
+          query = urlencode({"base": "main", "state": "open",
+                             "head": source["owner"]["login"] + ":" + run["head_branch"]})
+          matches = [pr for pr in request("pulls?" + query)
+                     if pr["head"]["sha"] == run["head_sha"]
+                     and (pr["head"]["repo"] or {}).get("id") == source["id"]]
+          if len(matches) != 1:
+              print("No unique open PR for this head.")
+              raise SystemExit(0)
+          number = matches[0]["number"]
+          if "pull_request" in payload and number != payload["pull_request"]["number"]:
+              raise SystemExit(0)
+
+          prefix = f"actions/runs/{run['id']}"
+          jobs = request(prefix + "/jobs?filter=latest&per_page=100")["jobs"]
+          job = next((j for j in jobs if j["name"] == "e2e"), None)
+          if not job or job["conclusion"] in ("skipped", "cancelled", None):
+              raise SystemExit(0)
+          attempt = job.get("run_attempt") or run["run_attempt"]
+          artifacts = {a["name"]: a["id"] for a in request(prefix + "/artifacts?per_page=100")["artifacts"]
+                       if not a["expired"]}
+
+          def read_results():
+              # Parse one bounded file in memory. Never extract or execute PR content.
+              artifact = artifacts[f"e2e-json-{attempt}"]
+              data = request(f"actions/artifacts/{artifact}/zip", binary=True)
+              if len(data) > 2_000_000:
+                  raise ValueError()
+              with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                  info = archive.getinfo("results.json")
+                  if info.file_size > 8_000_000:
+                      raise ValueError()
+                  report = json.loads(archive.read(info))
+              stats = report["stats"]
+              passed, failed = stats["expected"], stats["unexpected"]
+              if not all(type(n) is int and 0 <= n <= 10000 for n in (passed, failed)):
+                  raise ValueError()
+              lines = [f"Uspešni testi: **{passed}** · Neuspešni testi: **{failed}**"]
+              if failed:
+                  lines.append("\n**Neuspešni testi**")
+                  pending = list(report["suites"])
+                  while pending and len(lines) < 52:
+                      suite = pending.pop()
+                      pending.extend(suite.get("suites", []))
+                      for spec in suite["specs"]:
+                          if any(t["status"] == "unexpected" for t in spec["tests"]):
+                              title = re.sub(r"[^\w .()-]", " ", spec["title"][:150])
+                              lines.append(f"- `{title}`")
+                              if len(lines) >= 52:
+                                  break
+              return lines
+
+          marker = "<!-- fakturto-e2e -->"
+          result = "Uspešno" if job["conclusion"] == "success" else "Neuspešno"
+          lines = [marker, f"### E2E · {result}"]
+          try:
+              lines.extend(read_results())
+          except Exception:
+              lines.append("Število uspešnih in neuspešnih testov ni znano. Poročilo JSON ni na voljo ali ni veljavno.")
+          lines.append(f"\n[Izvajanje GitHub Actions]({web}/attempts/{attempt})")
+          for kind, label in [("html", "Poročilo HTML"), ("failures", "Videoposnetki, slike in sledi")]:
+              artifact = artifacts.get(f"e2e-{kind}-{attempt}")
+              if artifact:
+                  lines.append(f" · [{label}]({web}/artifacts/{artifact})")
+          body = {"body": "\n".join(lines)}
+          path = f"issues/{number}/comments"
+          previous = next((c for c in pages(path) if c["user"]["login"] == "github-actions[bot]"
+                           and c["body"].startswith(marker)), None)
+          if previous:
+              request(f"issues/comments/{previous['id']}", "PATCH", body)
+          else:
+              request(path, "POST", body)
