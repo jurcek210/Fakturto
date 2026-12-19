@@ -1,0 +1,32 @@
+rules:
+  - id: empty-catch
+    languages: [javascript, typescript]
+    message: Prazen catch izgubi informacijo o napaki.
+    severity: ERROR
+    pattern-either:
+      - pattern: "try { ... } catch ($ERR) {}"
+      - pattern: "try { ... } catch {}"
+  - id: unfinished-implementation
+    languages: [javascript, typescript]
+    message: Zamenjaj začasno implementacijo.
+    severity: ERROR
+    patterns:
+      - pattern-either:
+          - pattern: throw new Error($MSG)
+          - pattern: throw Error($MSG)
+      - metavariable-regex:
+          metavariable: $MSG
+          regex: "(?i).*(not implemented|unimplemented|todo|fixme|ni implementirano)"
+  - id: disabled-or-focused-test
+    languages: [javascript, typescript]
+    message: Odstrani preskok ali omejitev nabora testov.
+    severity: ERROR
+    patterns:
+      - pattern-either:
+          - pattern: $TEST.skip(...)
+          - pattern: $TEST.only(...)
+          - pattern: $TEST.skip.each(...)
+          - pattern: $TEST.only.each(...)
+      - metavariable-regex:
+          metavariable: $TEST
+          regex: '^(test|it|describe|suite)(\.(describe|concurrent|serial|parallel))*$'

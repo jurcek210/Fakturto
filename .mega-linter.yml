@@ -1,0 +1,45 @@
+# Official v10 IDs for TYPESCRIPT_ESLINT and JAVASCRIPT_ESLINT.
+ENABLE_LINTERS:
+  - TYPESCRIPT_ES
+  - JAVASCRIPT_ES
+  - COPYPASTE_JSCPD
+  - REPOSITORY_SEMGREP
+  - REPOSITORY_TRIVY
+VALIDATE_ALL_CODEBASE: false
+DEFAULT_BRANCH: main
+APPLY_FIXES: none
+TYPESCRIPT_ES_CONFIG_FILE: eslint.config.mjs
+TYPESCRIPT_ES_FILE_EXTENSIONS: [".ts", ".tsx", ".mts", ".cts"]
+JAVASCRIPT_ES_CONFIG_FILE: eslint.config.mjs
+JAVASCRIPT_ES_FILE_EXTENSIONS: [".js", ".jsx", ".mjs", ".cjs"]
+COPYPASTE_JSCPD_CONFIG_FILE: .jscpd.json
+COPYPASTE_JSCPD_DISABLE_ERRORS: false
+REPOSITORY_SEMGREP_RULESETS: [".semgrep.yml", "/rules"]
+REPOSITORY_SEMGREP_CLI_LINT_MODE: list_of_files
+REPOSITORY_SEMGREP_FILE_EXTENSIONS:
+  [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]
+REPOSITORY_SEMGREP_ARGUMENTS: ["--metrics=off", "--disable-version-check"]
+REPOSITORY_SEMGREP_DISABLE_ERRORS: false
+SHOW_ELAPSED_TIME: true
+FLAVOR_SUGGESTIONS: false
+PRINT_ALPACA: false
+OUTPUT_DETAIL: detailed
+UPDATED_SOURCES_REPORTER: false
+# MegaLinter adds --exit-code 1. The launcher also reports all severities.
+REPOSITORY_TRIVY_DISABLE_ERRORS: false
+REPOSITORY_TRIVY_ARGUMENTS:
+  - --cache-dir
+  - /cache
+  - --skip-db-update
+  - --skip-check-update
+  - --offline-scan
+  - --no-progress
+  - --include-dev-deps
+  - --pkg-types
+  - library
+  - --severity
+  - HIGH,CRITICAL
+  - --skip-dirs
+  - "**/node_modules"
+  - --skip-dirs
+  - "**/megalinter-reports"

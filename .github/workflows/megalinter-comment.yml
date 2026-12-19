@@ -1,0 +1,161 @@
+name: MegaLinter PR comment
+
+on:
+  workflow_call:
+  workflow_run:
+    workflows: ["CI/CD Pipeline"]
+    types: [completed]
+
+permissions:
+  actions: read
+  pull-requests: write
+
+jobs:
+  comment:
+    # workflow_call retains the caller's pull_request event.
+    if: >-
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.id == github.event.repository.id) ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.head_repository.id != null &&
+       github.event.workflow_run.head_repository.id != github.event.repository.id)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: megalinter-comment-${{ github.event.pull_request.head.repo.id || github.event.workflow_run.head_repository.id }}-${{ github.head_ref || github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
+    steps:
+      - name: Update MegaLinter summary without checking out PR code
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: python
+        run: |
+          import io, json, os, zipfile
+          from urllib.parse import urlencode
+          from urllib.request import Request, urlopen
+
+          with open(os.environ["GITHUB_EVENT_PATH"]) as event:
+              payload = json.load(event)
+          if os.environ["GITHUB_EVENT_NAME"] == "pull_request":
+              head = payload["pull_request"]["head"]
+              run = dict(id=int(os.environ["GITHUB_RUN_ID"]), run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]),
+                         head_repository=head["repo"], head_branch=head["ref"], head_sha=head["sha"])
+          else:
+              run = payload["workflow_run"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          api = f"{os.environ['GITHUB_API_URL']}/repos/{repo}"
+          web = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/actions/runs/{run['id']}"
+
+          def request(path, method="GET", body=None, binary=False):
+              data = json.dumps(body).encode() if body else None
+              req = Request(f"{api}/{path}", data=data, method=method)
+              # Artifact downloads redirect to signed storage URLs.
+              req.add_unredirected_header("Authorization", "Bearer " + os.environ["GH_TOKEN"])
+              req.add_header("Accept", "application/vnd.github+json")
+              if body:
+                  req.add_header("Content-Type", "application/json")
+              with urlopen(req, timeout=30) as response:
+                  if binary:
+                      return response.read(2_000_001)
+                  return json.load(response)
+
+          def pages(path):
+              page = 1
+              while True:
+                  items = request(f"{path}?per_page=100&page={page}")
+                  yield from items
+                  if len(items) < 100:
+                      break
+                  page += 1
+
+          # Resolve PRs from GitHub metadata only. Ignore superseded heads.
+          source = run["head_repository"]
+          query = urlencode({"base": "main", "state": "open",
+                             "head": source["owner"]["login"] + ":" + run["head_branch"]})
+          matches = [pr for pr in request("pulls?" + query)
+                     if pr["head"]["sha"] == run["head_sha"]
+                     and (pr["head"]["repo"] or {}).get("id") == source["id"]]
+          if len(matches) != 1:
+              print("No unique open PR for this head.")
+              raise SystemExit(0)
+          number = matches[0]["number"]
+          if "pull_request" in payload and number != payload["pull_request"]["number"]:
+              print("PR number mismatch.")
+              raise SystemExit(0)
+
+          prefix = f"actions/runs/{run['id']}"
+          jobs = request(prefix + "/jobs?filter=latest&per_page=100")["jobs"]
+          job = next((j for j in jobs if j["name"] == "megalinter"), None)
+          if not job or job["conclusion"] in ("skipped", "cancelled", None):
+              print("No completed megalinter job.")
+              raise SystemExit(0)
+          attempt = job.get("run_attempt") or run["run_attempt"]
+          artifacts = {a["name"]: a["id"] for a in request(prefix + "/artifacts?per_page=100")["artifacts"]
+                       if not a["expired"]}
+
+          def count(value):
+              if type(value) is not int or not 0 <= value <= 10_000_000:
+                  raise ValueError()
+              return value
+
+          def percent(value):
+              if type(value) not in (int, float) or not 0 <= value <= 100:
+                  raise ValueError()
+              return f"{value:g} %"
+
+          def read_results():
+              artifact = artifacts[f"megalinter-summary-{attempt}"]
+              data = request(f"actions/artifacts/{artifact}/zip", binary=True)
+              if len(data) > 2_000_000:
+                  raise ValueError()
+              with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                  info = archive.getinfo("summary.json")
+                  if info.file_size > 32_768 or info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                      raise ValueError()
+                  report = json.loads(archive.read(info))
+
+              # Only fixed labels and validated scalars can reach Markdown.
+              rows = ["| Orodje | Rezultat | Napake |", "| --- | --- | ---: |"]
+              total = 0
+              for key in ("TYPESCRIPT_ES", "JAVASCRIPT_ES", "COPYPASTE_JSCPD",
+                          "REPOSITORY_SEMGREP", "REPOSITORY_TRIVY"):
+                  check = report["checks"].get(key)
+                  if check is None:
+                      rows.append(f"| {key} | Ni izvedeno | — |")
+                      continue
+                  if type(check["passed"]) is not bool:
+                      raise ValueError()
+                  status = "Uspešno" if check["passed"] else "Neuspešno"
+                  errors = count(check["errors"])
+                  rows.append(f"| {key} | {status} | {errors} |")
+                  total += errors
+              rows.append(f"\n**Skupaj napak v MegaLinterju** · {total}")
+              value = report["duplication"]
+              ratio = "ni podatka" if value is None else percent(value)
+              rows.append(f"\nPodvojene vrstice · {ratio} (prag {percent(report['threshold'])})")
+              counts = report["vulnerabilities"]
+              rows.append("\nRanljivosti · " + " · ".join(
+                  f"{level} {count(counts[level])}" for level in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN")))
+              return rows
+
+          marker = "<!-- fakturto-megalinter -->"
+          result = "Uspešno" if job["conclusion"] == "success" else "Neuspešno"
+          lines = [marker, f"### MegaLinter · {result}", ""]
+          try:
+              lines.extend(read_results())
+          except Exception as error:
+              print("Summary unavailable:", type(error).__name__)
+              lines.append("Povzetek ni na voljo. Preveri dnevnik izvajanja.")
+          lines.append(f"\n[Izvajanje GitHub Actions]({web}/attempts/{attempt})")
+          artifact = artifacts.get(f"megalinter-report-{attempt}")
+          if artifact:
+              lines.append(f" · [Celotno poročilo]({web}/artifacts/{artifact})")
+          body = {"body": "\n".join(lines)}
+          path = f"issues/{number}/comments"
+          previous = next((c for c in pages(path) if c["user"]["login"] == "github-actions[bot]"
+                           and c["body"].startswith(marker)), None)
+          if previous:
+              request(f"issues/comments/{previous['id']}", "PATCH", body)
+          else:
+              request(path, "POST", body)
