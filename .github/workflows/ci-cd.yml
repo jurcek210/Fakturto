@@ -180,6 +180,93 @@ jobs:
           path: backend/coverage/
           if-no-files-found: warn
 
+  e2e:
+    name: e2e
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: e2e
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            backend/package-lock.json
+            e2e/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Install E2E dependencies
+        run: npm ci --include=optional
+
+      - name: Install Chromium and system dependencies
+        run: npm run browser -- --with-deps
+
+      # The test harness generates the Prisma client before starting Express.
+      - name: Run Playwright
+        id: playwright
+        run: npm test
+
+      - name: Check E2E types
+        if: "!cancelled() && steps.playwright.outcome != 'skipped'"
+        run: npm run typecheck
+
+      - name: Upload Playwright JSON
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-json-${{ github.run_attempt }}
+          path: e2e/test-results/results.json
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload Playwright HTML
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-html-${{ github.run_attempt }}
+          path: e2e/playwright-report/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload failure recordings
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-failures-${{ github.run_attempt }}
+          path: |
+            e2e/test-results/**/*.webm
+            e2e/test-results/**/*.png
+            e2e/test-results/**/trace.zip
+          retention-days: 7
+
+  e2e-comment:
+    needs: e2e
+    if: >-
+      always() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.id == github.event.repository.id &&
+      (needs.e2e.result == 'success' || needs.e2e.result == 'failure')
+    permissions:
+      actions: read
+      pull-requests: write
+    uses: ./.github/workflows/e2e-comment.yml
+
   publish-image:
     name: publish-image
     runs-on: ubuntu-latest
