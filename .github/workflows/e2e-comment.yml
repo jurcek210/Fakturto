@@ -47,6 +47,10 @@ jobs:
           api = f"{os.environ['GITHUB_API_URL']}/repos/{repo}"
           web = f"{os.environ['GITHUB_SERVER_URL']}/{repo}/actions/runs/{run['id']}"
 
+          def skip(reason):
+              print(f"::notice::E2E comment skipped for run {run['id']}: {reason}")
+              raise SystemExit(0)
+
           def request(path, method="GET", body=None, binary=False):
               data = json.dumps(body).encode() if body else None
               req = Request(f"{api}/{path}", data=data, method=method)
@@ -73,21 +77,31 @@ jobs:
           source = run["head_repository"]
           query = urlencode({"base": "main", "state": "open",
                              "head": source["owner"]["login"] + ":" + run["head_branch"]})
-          matches = [pr for pr in request("pulls?" + query)
-                     if pr["head"]["sha"] == run["head_sha"]
-                     and (pr["head"]["repo"] or {}).get("id") == source["id"]]
+          candidates = request("pulls?" + query)
+          same_repo = [pr for pr in candidates if (pr["head"]["repo"] or {}).get("id") == source["id"]]
+          matches = [pr for pr in same_repo if pr["head"]["sha"] == run["head_sha"]]
+          if not candidates:
+              skip("no open PR targeting main for the source branch")
+          if not same_repo:
+              skip(f"no candidate belongs to source repository ID {source['id']}")
+          if not matches:
+              skip(f"stale head SHA {run['head_sha']}, current PR heads: " +
+                   ", ".join(pr["head"]["sha"] for pr in same_repo))
           if len(matches) != 1:
-              print("No unique open PR for this head.")
-              raise SystemExit(0)
+              skip(f"ambiguous PR selection ({len(matches)} matches)")
           number = matches[0]["number"]
           if "pull_request" in payload and number != payload["pull_request"]["number"]:
-              raise SystemExit(0)
+              skip(f"resolved PR #{number} differs from event PR #{payload['pull_request']['number']}")
+          print(f"Matched PR #{number}, head {run['head_sha']}, run {run['id']}")
 
           prefix = f"actions/runs/{run['id']}"
           jobs = request(prefix + "/jobs?filter=latest&per_page=100")["jobs"]
           job = next((j for j in jobs if j["name"] == "e2e"), None)
-          if not job or job["conclusion"] in ("skipped", "cancelled", None):
-              raise SystemExit(0)
+          if not job:
+              skip(f"no job named 'e2e' among {len(jobs)} latest jobs")
+          if job["conclusion"] in ("skipped", "cancelled", None):
+              skip(f"job e2e ({job['id']}) has conclusion {job['conclusion']}")
+          print(f"Job e2e ({job['id']}): {job['conclusion']}")
           attempt = job.get("run_attempt") or run["run_attempt"]
           artifacts = {a["name"]: a["id"] for a in request(prefix + "/artifacts?per_page=100")["artifacts"]
                        if not a["expired"]}
@@ -127,7 +141,8 @@ jobs:
           lines = [marker, f"### E2E · {result}"]
           try:
               lines.extend(read_results())
-          except Exception:
+          except Exception as error:
+              print(f"::warning::E2E report unavailable for attempt {attempt} ({type(error).__name__})")
               lines.append("Število uspešnih in neuspešnih testov ni znano. Poročilo JSON ni na voljo ali ni veljavno.")
           lines.append(f"\n[Izvajanje GitHub Actions]({web}/attempts/{attempt})")
           for kind, label in [("html", "Poročilo HTML"), ("failures", "Videoposnetki, slike in sledi")]:
@@ -139,6 +154,10 @@ jobs:
           previous = next((c for c in pages(path) if c["user"]["login"] == "github-actions[bot]"
                            and c["body"].startswith(marker)), None)
           if previous:
-              request(f"issues/comments/{previous['id']}", "PATCH", body)
+              comment = request(f"issues/comments/{previous['id']}", "PATCH", body)
           else:
-              request(path, "POST", body)
+              comment = request(path, "POST", body)
+          action = "Updated" if previous else "Created"
+          print(f"{action} E2E comment on PR #{number}: {comment['html_url']}")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              print(f"[Komentar E2E na PR #{number}]({comment['html_url']})", file=summary)
