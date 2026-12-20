@@ -23,6 +23,26 @@ Generiranih datotek ne popravljaj ročno. Pregled poteka po združitvi, zato ga 
    Ne omogočaj pisanja za PR iz forkov ali združevanja PR z Actions.
    Bodi pozoren na stroške agentove analize in dodatnega pregleda izhodov.
 
+## Izbira modela za Copilot Student
+
+Po združitvi PR #20 je [agent](https://github.com/jurcek210/Fakturto/actions/runs/50612924539/job/156173285155)
+končal s kodo 78 in sporočilom `no_route`. Prvotni workflow je privzeto prepustil izbiro
+modela in stopnje sklepanja usmerjevalniku gh-aw. [Copilot Student](https://docs.github.com/en/copilot/reference/ai-models/supported-models)
+uporablja samodejno izbiro. V tej konfiguraciji izbiro prepustimo [Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference).
+
+- `model-routing: false` izklopi usmerjevalnik gh-aw.
+- `engine.model-catalog: false` prepreči tudi [ločeno izbiro modela v AWF](https://github.github.com/gh-aw/reference/model-routing/).
+  Agent in detekcija privzeto prejmeta `auto` brez določene stopnje sklepanja.
+- V **Settings → Secrets and variables → Actions → Variables** preveri, da
+  `GH_AW_MODEL_AGENT_COPILOT`, `GH_AW_MODEL_DETECTION_COPILOT` in
+  `GH_AW_DEFAULT_MODEL_COPILOT` niso nastavljene na konkreten model.
+  Skrivnost `COPILOT_GITHUB_TOKEN` ostane ločena od teh spremenljivk.
+
+Preveri nov zagon ob združitvi popravka. Ponovitev starega zagona uporablja staro
+definicijo. Pri novem zagonu preveri korak Execute GitHub Copilot CLI, detekcijo in
+povzetek. Če dostop ni odobren, preveri upravičenost računa, veljavnost PAT in kredite.
+V dnevnike ne izpisuj poverilnic ali celotnega okolja.
+
 ## Priprava in prevajanje
 
 Uporabljen je GitHub CLI 2.108.0 in razširitev github/gh-aw v1.4.8.
@@ -106,7 +126,7 @@ Glej [gh-aw](https://github.github.com/gh-aw/) in [create.md](https://raw.github
 
 ## Lokalni rezultati
 
-Strogi prevod in validacija sta po prehodu na push uspela brez opozoril. `gh aw list` je pokazal Compiled Yes.
+Prvotni strogi prevod po prehodu na push je uspel brez opozoril. `gh aw list` je pokazal Compiled Yes.
 Preverjeni so bili povezava commita `3f3f1e1` s PR #19 prek GitHub API,
 devet simuliranih primerov izbire PR, dovoljenja, omejitev enega issue in
 izpis za štiri sintetične povzetke. Samostojni actionlint 1.7.12 je zavrnil pet novejših polj

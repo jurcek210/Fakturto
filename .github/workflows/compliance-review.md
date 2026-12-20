@@ -60,7 +60,11 @@ permissions:
   pull-requests: read
   issues: read
   copilot-requests: none
-engine: copilot
+# Copilot Student uses native CLI Auto. Do not select a concrete model or effort via AWF.
+model-routing: false
+engine:
+  id: copilot
+  model-catalog: false
 checkout: false
 timeout-minutes: 20
 network:
