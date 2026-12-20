@@ -1,6 +1,6 @@
 ---
 name: write-tests
-description: Uporabi pri dodajanju ali posodabljanju enotskih, regresijskih ali integracijskih testov v Fakturtu ter pri preverjanju pokritosti spremenjenega vedenja.
+description: Uporabi pri dodajanju ali posodabljanju enotskih, regresijskih, integracijskih in E2E-testov v Fakturtu ter pri preverjanju pokritosti spremenjenega vedenja.
 ---
 
 # Pisanje testov
@@ -12,6 +12,13 @@ description: Uporabi pri dodajanju ali posodabljanju enotskih, regresijskih ali 
 5. **Preveri dostop in stranske učinke.** Preveri pričakovano statusno kodo in bistvena polja odziva. Pri zaščiteni poti pokrij zahtevo brez veljavne prijave (`401`), dovoljeno in nedovoljeno vlogo (po pogodbi poti praviloma `403` za zavrnjeno dejanje) ter izolacijo med strankama, kjer se neviden posamezen zapis praviloma vrne kot `404`. Pri seznamih preveri, da ne vsebujejo tujih zapisov. Pri zapisovanju preveri pričakovano spremembo in da zavrnjena zahteva ne spremeni podatkov.
 6. **Pospravi samo podatke testa.** Uporabi enolične podatke in po potrebi sveže zapise za teste, ki spreminjajo stanje. V `afterAll` uporabi `w.cleanup()` in nato `prisma.$disconnect()`, kot v obstoječih API testih. Dodatne zapise zunaj dosega pomožnika in datoteke odstrani po identifikatorjih oziroma poteh, ki jih je ustvaril test.
 7. **Zaženi teste in preveri pokritost.** Iz ustreznega paketa zaženi `npm test -- src/<pot-do-testa>.test.ts`, nato samostojno izvedi `npm run lint`, `npm test` in `npm run build` v obeh paketih po `AGENTS.md`. Za pokritost zaženi `npm run test:coverage` v ustreznem paketu in preglej nepokrite veje spremenjenega vedenja. Poročaj o rezultatih in konkretnih razlogih za preverjanja, ki jih ni bilo mogoče izvesti.
+
+## E2E-testi s Playwrightom
+
+- **Izoliraj podatke in datoteke.** Test dodaj v `e2e/tests/` in uvozi `test` iz `./support.js`. Tako vsak scenarij dobi svojo začasno bazo `fakturto_e2e` in ločeno shrambo dokumentov. Uporabi sintetične podatke iz `e2e/fixtures.ts` in dokumente iz `e2e/pdf.ts`. Nikoli ne uporabljaj razvojne ali produkcijske baze, dejanskih računov ali skupne shrambe.
+- **Vsak test naj deluje samostojno.** Pripravi vse potrebne zapise v svojem scenariju. Test plačila naj na primer dobi račun v stanju `READY_FOR_PAYMENT` že ob pripravi podatkov. Ne zanašaj se na vrstni red, prijavo ali rezultate drugega testa. Za različne uporabnike uporabi ločene brskalniške seje.
+- **Napak ne prikrivaj.** Ne uporabljaj `test.skip`, `test.fixme`, `test.only` ali enakovrednih oblik za izločanje neuspešnih testov. Ne odstranjuj preverjanj in ne prestrezaj napak brez ponovnega sproženja. Če vzroka ne moreš odpraviti, ohrani neuspešen rezultat in poročaj o napaki.
+- **Preveri neodvisnost.** Iz mape `e2e/` najprej zaženi posamezni scenarij, na primer `npm test -- tests/upload.test.ts`, nato celoten nabor z `npm test`. V istem delovnem drevesu počakaj na konec prvega zagona, ker si testi delijo mapo generiranega odjemalca Prisma.
 
 ## Binarni odzivi in prekinjeni prenosi
 
