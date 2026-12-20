@@ -2,8 +2,7 @@
 name: Compliance review
 description: Pregled skladnosti združenega PR s specifikacijami, zgodbami in ADR-ji
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:
   status-comment: false
   report-blocked-version: false
 jobs:
@@ -113,7 +112,7 @@ safe-outputs:
 # Pregled skladnosti Fakturto
 
 Preglej samo repozitorij ${{ github.repository }}, združeni PR #${{ needs.resolve.outputs.number }}
-in stanje ob združitvi ${{ github.event.after }}. Piši slovensko.
+in stanje ob združitvi po merge_commit_sha potrjenega PR-ja. Piši slovensko.
 
 ## Varnost in meje
 
