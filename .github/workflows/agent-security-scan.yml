@@ -1,0 +1,145 @@
+name: Agent Security Scan
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - AGENTS.md
+      - '.agents/**'
+      - '.codex/**'
+      - '.mcp.json'
+      - '.vscode/mcp.json'
+      - 'mcp-server/package.json'
+      - 'mcp-server/demo/**'
+      - 'mcp-server/README.md'
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    name: agent-static
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check tracked configuration as data
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          FORK: ${{ github.event.pull_request.head.repo.id != github.event.repository.id }}
+        run: |
+          # A fork cannot replace the scanner with its own Python program.
+          revision=HEAD
+          if [[ "$FORK" == true ]]; then revision="$BASE_SHA"; fi
+          git show "$revision:tools/agent-security/check.py" > "$RUNNER_TEMP/check.py"
+          python -I "$RUNNER_TEMP/check.py" > "$RUNNER_TEMP/static.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-static-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/static.json
+          retention-days: 60
+          if-no-files-found: error
+
+  snyk:
+    name: agent-snyk
+    needs: static
+    if: github.event.pull_request.head.repo.id == github.event.repository.id && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned scanner before checkout
+        run: |
+          python -I -m pip install --only-binary=:all: snyk-agent-scan==0.7.4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          sparse-checkout: .agents/skills
+          path: input
+      - name: Scan only isolated skill instructions
+        working-directory: ${{ runner.temp }}
+        env:
+          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+        shell: python -I {0}
+        run: |
+          import json, os, re, subprocess, tempfile
+          from pathlib import Path
+
+          report = {"version": "0.7.4", "status": "error"}
+          token = os.environ.pop("SNYK_TOKEN", "")
+          def scan():
+              if not token:
+                  report["status"] = "missing-token"
+                  return
+              with tempfile.TemporaryDirectory() as home:
+                  skills = Path(home, "skills")
+                  repo = Path(os.environ["GITHUB_WORKSPACE"], "input")
+                  def git(*args):
+                      return subprocess.check_output(["git", "-C", repo, *args], stderr=subprocess.DEVNULL)
+
+                  # Read regular blobs only. No symlinks, config, hooks or executable helpers.
+                  expected = []
+                  tree = git("ls-tree", "-rz", "HEAD", "--", ".agents/skills")
+                  for entry in tree.split(b"\0"):
+                      if not entry:
+                          continue
+                      meta, name = entry.decode().split("\t", 1)
+                      mode, kind, oid = meta.split()
+                      match = re.fullmatch(r"\.agents/skills/([a-zA-Z0-9_-]+)/SKILL\.md", name)
+                      if not match or mode != "100644" or kind != "blob" or int(git("cat-file", "-s", oid)) > 256000:
+                          return
+                      target = skills / match[1] / "SKILL.md"
+                      target.parent.mkdir(parents=True)
+                      target.write_bytes(git("cat-file", "blob", oid))
+                      expected.append(match[1])
+                  if not expected:
+                      return
+                  env = {"HOME": home, "PATH": os.environ["PATH"], "SNYK_TOKEN": token}
+                  result = subprocess.run(
+                      ["snyk-agent-scan", "scan", "--json", "--show-analysis-results", str(skills)],
+                      cwd=home, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                      stderr=subprocess.DEVNULL, timeout=240, check=True)
+                  paths = json.loads(result.stdout)["scan_path_responses"]
+                  if any(p.get("error") or p.get("server_risks") for p in paths):
+                      return
+                  items = [item for p in paths for item in p["skill_risks"]]
+                  if sorted(item["name"] for item in items) != sorted(expected) or any(item.get("error") for item in items):
+                      return
+                  # Same risk criterion as the CLI. Never publish raw responses or descriptions.
+                  counts = {item["name"]: sum(v is not None for v in item["risk_indexes"].values()) for item in items}
+                  report.update(status="findings" if any(counts.values()) else "clean", risks=counts)
+
+          try:
+              scan()
+          except Exception:
+              report["status"] = "error"
+          Path("snyk.json").write_text(json.dumps(report, indent=2))
+          print("Snyk Agent Scan:", report["status"])
+          raise SystemExit(int(report["status"] != "clean"))
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: agent-snyk-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/snyk.json
+          retention-days: 60
+          if-no-files-found: error
+
+  comment:
+    needs: [static, snyk]
+    if: always() && !cancelled() && github.event.pull_request.head.repo.id == github.event.repository.id && github.actor != 'dependabot[bot]'
+    permissions:
+      actions: read
+      pull-requests: write
+    uses: ./.github/workflows/agent-security-comment.yml
