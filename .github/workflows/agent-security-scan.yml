@@ -79,10 +79,73 @@ jobs:
 
           report = {"version": "0.7.4", "status": "error"}
           token = os.environ.pop("SNYK_TOKEN", "")
+          def error_code(error):
+              # Match pinned CLI prefixes only. Messages and traces can contain secrets.
+              message = error.get("message") if isinstance(error, dict) else None
+              for prefix, code in [
+                  ("Unauthorized.", "unauthorized"),
+                  ("Forbidden.", "forbidden"),
+                  ("Analysis scope too large", "scope-too-large"),
+                  ("Daily usage limit reached", "rate-limit"),
+                  ("Could not reach analysis server", "service-error"),
+                  ("The analysis server returned an error", "request-error"),
+                  ("Tried calling verification api", "connection-error"),
+              ]:
+                  if isinstance(message, str) and message.startswith(prefix):
+                      return code
+              return "scanner-error"
+
+          def evaluate(result, expected):
+              report.update(exit_code=result.returncode, expected=len(expected), reason="invalid-json")
+              if not result.stdout.strip():
+                  report["reason"] = "empty-output"
+                  return
+              data = json.loads(result.stdout)
+              report["reason"] = "invalid-schema"
+              paths = data["scan_path_responses"]
+              if not isinstance(paths, list) or not paths:
+                  return
+              errors = set()
+              counts = {}
+              received = []
+              for path in paths:
+                  if path.get("error") is not None:
+                      errors.add("path-" + error_code(path["error"]))
+                  if path.get("server_risks", []) != []:
+                      errors.add("unexpected-server")
+                  items = path["skill_risks"]
+                  if not isinstance(items, list):
+                      return
+                  for item in items:
+                      name = item["name"]
+                      received.append(name)
+                      if item.get("error") is not None:
+                          errors.add("skill-" + error_code(item["error"]))
+                      indexes = item["risk_indexes"]
+                      if not isinstance(indexes, dict):
+                          return
+                      if name in expected:
+                          counts[name] = counts.get(name, 0) + sum(v is not None for v in indexes.values())
+                      else:
+                          errors.add("unexpected-name")
+              report.update(received=len(received), risks=counts)
+              if sorted(received) != sorted(expected):
+                  errors.add("coverage-mismatch")
+                  report["missing"] = sorted(set(expected) - set(received))
+              findings = any(counts.values())
+              if result.returncode != 0:
+                  errors.add("cli-failure")
+              if errors:
+                  report["reason"] = ",".join(sorted(errors))
+                  return
+              report.pop("reason")
+              report["status"] = "findings" if findings else "clean"
+
           def scan():
               if not token:
                   report["status"] = "missing-token"
                   return
+              report["reason"] = "git-input"
               with tempfile.TemporaryDirectory() as home:
                   skills = Path(home, "skills")
                   repo = Path(os.environ["GITHUB_WORKSPACE"], "input")
@@ -105,28 +168,26 @@ jobs:
                       target.write_bytes(git("cat-file", "blob", oid))
                       expected.append(match[1])
                   if not expected:
+                      report["reason"] = "no-skills"
                       return
+                  report["reason"] = "scanner-launch"
                   env = {"HOME": home, "PATH": os.environ["PATH"], "SNYK_TOKEN": token}
                   result = subprocess.run(
                       ["snyk-agent-scan", "scan", "--json", "--show-analysis-results", str(skills)],
                       cwd=home, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                      stderr=subprocess.DEVNULL, timeout=240, check=True)
-                  paths = json.loads(result.stdout)["scan_path_responses"]
-                  if any(p.get("error") or p.get("server_risks") for p in paths):
-                      return
-                  items = [item for p in paths for item in p["skill_risks"]]
-                  if sorted(item["name"] for item in items) != sorted(expected) or any(item.get("error") for item in items):
-                      return
-                  # Same risk criterion as the CLI. Never publish raw responses or descriptions.
-                  counts = {item["name"]: sum(v is not None for v in item["risk_indexes"].values()) for item in items}
-                  report.update(status="findings" if any(counts.values()) else "clean", risks=counts)
+                      stderr=subprocess.DEVNULL, timeout=240, check=False)
+                  evaluate(result, expected)
 
           try:
               scan()
+          except subprocess.TimeoutExpired:
+              report["reason"] = "timeout"
           except Exception:
+              # Preserve stage, never include exception text, stdout or stderr.
               report["status"] = "error"
+              report.setdefault("reason", "internal-error")
           Path("snyk.json").write_text(json.dumps(report, indent=2))
-          print("Snyk Agent Scan:", report["status"])
+          print("Snyk Agent Scan:", report["status"], json.dumps(report, sort_keys=True))
           raise SystemExit(int(report["status"] != "clean"))
       - uses: actions/upload-artifact@v4
         if: always()

@@ -101,11 +101,12 @@ Iz korena projekta s Python 3.11 ali novejšim
 ```sh
 python -I tools/agent-security/check.py
 python -I tools/agent-security/test_check.py
+python -I tools/agent-security/test_snyk.py
 actionlint .github/workflows/*.yml
 ```
 
-Preizkus prepoznave na Linuxu z nameščeno izdajo 0.7.4 in samo dvema
-pregledanima datotekama SKILL.md, brez žetona in omrežja
+Preizkus prepoznave na Linuxu z nameščeno izdajo 0.7.4 in tremi
+pregledanimi datotekami SKILL.md, brez žetona in omrežja
 
 ```sh
 snyk-agent-scan inspect --json /skills
@@ -119,3 +120,30 @@ posodobitev in preskok zastarelega SHA. Izolirani `inspect` je v mapi
 `/skills` prepoznal oba skilla in nič strežnikov. Pri ločenih argumentih
 SKILL.md je JSON ohranil samo en vnos. Dejanska analiza tveganj Snyk
 in objava prek GitHub Actions še nista potrjeni.
+
+## Diagnostika Snyk 0.7.4
+
+Izolirani `inspect` je 20. 12. 2026 prepoznal add-api-endpoint, compliance-review
+in write-tests ter nič strežnikov. Pričakovana imena v workflowu izvirajo iz
+imen map v drevesu Git na SHA pull requesta. Vsi trije vnosi morajo biti
+prisotni natanko enkrat. Prepoznava sama ne potrdi odsotnosti tveganj.
+
+Korak izpiše omejeno poročilo in ga shrani v snyk.json. Polje `exit_code`
+je koda procesa skenerja, kadar se ta zaključi. Korak uspe samo za `clean`.
+Način `--ci` v tej izdaji zahteva odobritev zagona MCP, zato preverjamo JSON
+in izhodno kodo sami. Tudi pri kodi 0 lahko odgovor vsebuje napake ali tveganja.
+
+- `findings` pomeni zaznana tveganja. `risks` šteje neprazne indekse po skillih.
+- `error` pomeni nezanesljiv ali nepopoln pregled. Preveri tudi `risks`,
+  saj lahko delni rezultat že vsebuje ugotovitve. `cli-failure` označuje
+  neničelno kodo pri razčlenjenem odgovoru.
+- `path-*` in `skill-*` označita napako poti ali skilla. Med razlogi so
+  `unauthorized`, `rate-limit`, `scope-too-large` in splošni `scanner-error`.
+- `coverage-mismatch` zahteva primerjavo expected, received in missing.
+  `empty-output`, `invalid-json`, `invalid-schema` in `timeout` ne potrjujejo skladnosti.
+- `missing-token` zahteva preverjanje razpoložljivosti skrivnosti v Actions.
+  Nikoli ne izpisuj vrednosti, surovega odgovora, stderr ali sledi izjem.
+
+Testi v test_snyk.py uporabijo drevo HEAD in simulirane odzive CLI.
+Za potrditev dejanskega oblačnega rezultata je potreben nov zagon na SHA
+s popravkom. Ponovitev starega zagona uporablja staro diagnostiko.
