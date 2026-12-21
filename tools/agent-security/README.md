@@ -13,7 +13,7 @@ vsebinsko dopolnitev enega od obstoječih skillov.
 | Vhod | Preverjanje |
 | --- | --- |
 | `AGENTS.md` | Statični vzorci za preglasitev navodil, poverilnice, nevarne ukaze in prenos z neposrednim izvajanjem |
-| `.agents/skills/add-api-endpoint/SKILL.md`, `.agents/skills/write-tests/SKILL.md` | Isti statični vzorci in Snyk pri internih PR |
+| `.agents/skills/add-api-endpoint/SKILL.md`, `.agents/skills/write-tests/SKILL.md`, `.agents/skills/compliance-review/SKILL.md` | Isti statični vzorci in Cisco tudi pri forkih |
 | `.codex/config.toml` | TOML, potrjevanje, izklop omrežja, točen nabor strežnikov, URL GitHub MCP, ime okoljske spremenljivke, omejitev na branje in dovoljene skupine orodij |
 | `.codex/hooks.json` | JSON, dogodek PostToolUse in odobren ukaz za lokalni ESLint |
 | `.codex/hooks/lint-changed-files.mjs`, `.codex/rules/default.rules` | Statični vzorci in primerjava s pregledano vsebino |
@@ -42,49 +42,37 @@ pregledano vsebino. Pravila ne dokazujejo varnosti skript ali odsotnosti
 vseh načinov zlorabe navodil. Spremembe preverjevalnika, odtisov in
 workflowov morajo pregledati vzdrževalci.
 
-## Snyk
+## Cisco AI Defense Skill Scanner
 
-Uporabljamo [Snyk Agent Scan 0.7.4](https://pypi.org/project/snyk-agent-scan/)
-in [uradni opis CLI](https://github.com/snyk/agent-scan/blob/main/docs/cli-reference.md).
-Codexov TOML je podprt za odkrivanje MCP, vendar lahko pregled naveže
-stik z oddaljenim strežnikom. Zato Snyku ne podamo TOML ali drugih
-konfiguracij. Način `--ci` v tej izdaji zahteva dovoljenje za zaganjanje
-strežnikov in ga ne uporabljamo. Guard se ne namešča.
+Snyk Agent Scan je po več kot 24 urah še vedno poročal o omejitvi uporabe
+`path-rate-limit`. Ker brez odgovora storitve ni bilo mogoče potrditi pregleda,
+smo izbrali [Cisco Skill Scanner](https://github.com/cisco-ai-defense/skill-scanner)
+in zaklenili [izdajo 2.3.4](https://pypi.org/project/cisco-ai-skill-scanner/2.3.4/).
+Zunanji API, plačljiva naročnina in SNYK_TOKEN niso potrebni. Namestitev slike
+potrebuje dostop do registra in PyPI. Analiza poteka brez omrežja.
 
-`agent-snyk` teče po uspešnem statičnem pregledu na ločenem runnerju
-za interne PR brez Dependabota. Iz navadnih Gitovih objektov kopira samo
-`.agents/skills/<ime>/SKILL.md` v namensko začasno mapo `skills`.
-Uporablja prazno začasno domačo mapo, zaprti standardni vhod in izrecno
-pot. Ne izvaja hookov, npm skript ali strežnikov. Vsebina skillov se
-pošlje v analizo Snyku. Pred vklopom potrdi, da je to dovoljeno za projekt.
+Job `agent-cisco` iz glave PR prebere samo običajne Git datoteke načina 100644
+pod `.agents/skills/<ime>/SKILL.md`. Preveri vse tri obvezne skille in vsak
+dodaten skill. Pri forkih uporabi cisco.py iz osnovnega SHA. Vsebnik ima
+dostop samo za branje do pripravljenih kopij in pregledovalnika. Uporablja
+neprivilegiranega uporabnika in začasni prostor v pomnilniku. Navodil, hookov
+in strežnikov MCP ne zaganja. Uporabljeni so lokalni analizatorji
+static_analyzer (YAML in YARA), bytecode, pipeline in correlation.
+Pregled ne vključuje modelov LLM ali preverjanja vedenja med izvajanjem.
 
-Ukaza v CI sta
-
-```sh
-python -I -m pip install --only-binary=:all: snyk-agent-scan==0.7.4
-snyk-agent-scan scan --json --show-analysis-results "$ISOLATED_SKILLS_DIR"
-```
-
-Drugi ukaz ponazarja klic iz Pythonovega subprocess. Pot mora biti
-neprazna in kazati na pripravljeno mapo. Workflow ne zažene pregleda
-brez ciljev. Manjkajoč žeton, napaka API, neuspešen ukaz, nepopolna
-pokritost, prisotnost strežnikov ali neprazen indeks tveganja pomenijo
-neuspeh. Surov odgovor in stderr se ne objavita.
-
-V GitHubu odpri **Settings → Secrets and variables → Actions → New repository secret**.
-Vnesi ime `SNYK_TOKEN` in v polje Secret prilepi veljaven Snykov API
-žeton z dostopom do Agent Scan. Ne pošiljaj ga v klepet in ne shranjuj
-ga v repozitorij. Žeton prejme le korak analize. Pri forkih in Dependabotu
-se opravi samo statični pregled. Za interne veje z dostopom do skrivnosti
-omeji pravico pisanja na zaupanja vredne sodelavce.
+Uspeh zahteva popolno ujemanje imen, poti, analizatorjev, števila rezultatov
+in povzetka. Vsako tveganje LOW, MEDIUM, HIGH ali CRITICAL oziroma oznaka
+`is_safe=false` blokira preverjanje. INFO se zabeleži. Napačen JSON, časovna
+omejitev, manjkajoč skill, dvojnik, napaka ali neničelna izhodna koda
+povzročijo neuspeh. Sama izhodna koda 0 ni zadosten dokaz varnosti.
 
 ## Poročila in komentarji
 
 Ob uspehu ali neuspehu se razpoložljiva poročila hranijo 60 dni.
 `agent-static-<poskus>` vsebuje imena datotek in oznake kršitev.
-`agent-snyk-<poskus>` vsebuje različico, stanje (`clean`, `findings`,
-`missing-token` ali `error`) in ob veljavnem odzivu število tveganj
-za vsak skill. Preskočen pregled nima svojega artefakta.
+`agent-cisco-<poskus>` vsebuje cisco.json s stanjem clean, findings ali error.
+Ob veljavnem odgovoru vključuje še oznake pravil in resnosti po skillih,
+brez izsekov navodil, surovega odziva ali dnevnika skenerja.
 
 [Ločeno komentiranje](../../.github/workflows/agent-security-comment.yml)
 uporablja `workflow_call` za interne PR in `workflow_run` iz privzete
@@ -96,26 +84,28 @@ z oznako `<!-- fakturto-agent-security -->`.
 
 ## Lokalna preverjanja
 
-Iz korena projekta s Python 3.11 ali novejšim
+Iz korena projekta v PowerShellu s Python 3.11+ in Dockerjem za Linux
 
-```sh
+```powershell
 python -I tools/agent-security/check.py
 python -I tools/agent-security/test_check.py
-actionlint .github/workflows/*.yml
+python -I tools/agent-security/test_cisco.py
+actionlint .github/workflows/agent-security-scan.yml .github/workflows/agent-security-comment.yml
+
+"FROM python:3.12-slim`nRUN pip install --no-cache-dir --only-binary=:all: cisco-ai-skill-scanner==2.3.4" | docker build -t fakturto-cisco:2.3.4 -
+$opts = @('run','--rm','--network','none','--read-only','--cap-drop','ALL',
+  '--security-opt','no-new-privileges','--user','65534:65534',
+  '--tmpfs','/tmp:rw,noexec,nosuid,size=256m','-e','HOME=/tmp','-w','/tmp',
+  '-v',"${PWD}/.agents/skills:/skills:ro",'-v',"${PWD}/tools/agent-security:/tools:ro",
+  'fakturto-cisco:2.3.4','python','-I')
+docker @opts /tools/cisco.py /skills
+docker @opts /tools/test_cisco.py --integration /skills
 ```
 
-Preizkus prepoznave na Linuxu z nameščeno izdajo 0.7.4 in samo dvema
-pregledanima datotekama SKILL.md, brez žetona in omrežja
-
-```sh
-snyk-agent-scan inspect --json /skills
-```
-
-Na dan 19. 12. 2026 je lokalna statična analiza pregledala 10 datotek
-brez ugotovitev. Negativni preizkusi so zaznali vseh 9 namernih kršitev.
-Simulacija filtrov je vključila 11 relevantnih in izločila 6 nepovezanih
-poti. Preizkus komentiranja s simuliranim API je potrdil ustvarjanje,
-posodobitev in preskok zastarelega SHA. Izolirani `inspect` je v mapi
-`/skills` prepoznal oba skilla in nič strežnikov. Pri ločenih argumentih
-SKILL.md je JSON ohranil samo en vnos. Dejanska analiza tveganj Snyk
-in objava prek GitHub Actions še nista potrjeni.
+Lokalni pregled 21. 12. 2026 je preveril 11 konfiguracijskih datotek in
+tri skille. Vsak skill je imel eno informativno ugotovitev
+`MANIFEST_MISSING_LICENSE`. O licenci odloči vzdrževalec.
+Začasni primer z navodilom za preglasitev sistemskih pravil je sprožil
+`YARA_prompt_injection_generic` (CRITICAL). CLI je vrnil 0, cisco.py pa 1.
+Integracijski test uspe samo, če zazna blokirajočo ugotovitev in zavrnitev.
+Preizkus uporablja začasno kopijo in izvornih skillov ne spremeni.
