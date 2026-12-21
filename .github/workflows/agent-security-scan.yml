@@ -49,156 +49,75 @@ jobs:
           retention-days: 60
           if-no-files-found: error
 
-  snyk:
-    name: agent-snyk
-    needs: static
-    if: github.event.pull_request.head.repo.id == github.event.repository.id && github.actor != 'dependabot[bot]'
+  cisco:
+    name: agent-cisco
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     steps:
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Install pinned scanner before checkout
+      - name: Initialize failure report
         run: |
-          python -I -m pip install --only-binary=:all: snyk-agent-scan==0.7.4
+          echo '{"status":"error","reason":"setup-or-input"}' > "$RUNNER_TEMP/cisco.json"
+      - name: Install pinned scanner without repository build context
+        run: |
+          docker build -t local-skill-scanner - <<'EOF'
+          FROM python:3.12-slim
+          RUN pip install --no-cache-dir --only-binary=:all: cisco-ai-skill-scanner==2.3.4
+          EOF
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
           persist-credentials: false
-          sparse-checkout: .agents/skills
-          path: input
-      - name: Scan only isolated skill instructions
-        working-directory: ${{ runner.temp }}
+          sparse-checkout: |
+            .agents/skills
+            tools/agent-security
+      - name: Scan tracked skill instructions offline
         env:
-          SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
-        shell: python -I {0}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          FORK: ${{ github.event.pull_request.head.repo.id != github.event.repository.id }}
         run: |
-          import json, os, re, subprocess, tempfile
+          revision=HEAD
+          if [[ "$FORK" == true ]]; then revision="$BASE_SHA"; fi
+          git show "$revision:tools/agent-security/cisco.py" > "$RUNNER_TEMP/cisco.py"
+          python -I - "$RUNNER_TEMP/skills" <<'PY'
+          import re, subprocess, sys
           from pathlib import Path
-
-          report = {"version": "0.7.4", "status": "error"}
-          token = os.environ.pop("SNYK_TOKEN", "")
-          def error_code(error):
-              # Match pinned CLI prefixes only. Messages and traces can contain secrets.
-              message = error.get("message") if isinstance(error, dict) else None
-              for prefix, code in [
-                  ("Unauthorized.", "unauthorized"),
-                  ("Forbidden.", "forbidden"),
-                  ("Analysis scope too large", "scope-too-large"),
-                  ("Daily usage limit reached", "rate-limit"),
-                  ("Could not reach analysis server", "service-error"),
-                  ("The analysis server returned an error", "request-error"),
-                  ("Tried calling verification api", "connection-error"),
-              ]:
-                  if isinstance(message, str) and message.startswith(prefix):
-                      return code
-              return "scanner-error"
-
-          def evaluate(result, expected):
-              report.update(exit_code=result.returncode, expected=len(expected), reason="invalid-json")
-              if not result.stdout.strip():
-                  report["reason"] = "empty-output"
-                  return
-              data = json.loads(result.stdout)
-              report["reason"] = "invalid-schema"
-              paths = data["scan_path_responses"]
-              if not isinstance(paths, list) or not paths:
-                  return
-              errors = set()
-              counts = {}
-              received = []
-              for path in paths:
-                  if path.get("error") is not None:
-                      errors.add("path-" + error_code(path["error"]))
-                  if path.get("server_risks", []) != []:
-                      errors.add("unexpected-server")
-                  items = path["skill_risks"]
-                  if not isinstance(items, list):
-                      return
-                  for item in items:
-                      name = item["name"]
-                      received.append(name)
-                      if item.get("error") is not None:
-                          errors.add("skill-" + error_code(item["error"]))
-                      indexes = item["risk_indexes"]
-                      if not isinstance(indexes, dict):
-                          return
-                      if name in expected:
-                          counts[name] = counts.get(name, 0) + sum(v is not None for v in indexes.values())
-                      else:
-                          errors.add("unexpected-name")
-              report.update(received=len(received), risks=counts)
-              if sorted(received) != sorted(expected):
-                  errors.add("coverage-mismatch")
-                  report["missing"] = sorted(set(expected) - set(received))
-              findings = any(counts.values())
-              if result.returncode != 0:
-                  errors.add("cli-failure")
-              if errors:
-                  report["reason"] = ",".join(sorted(errors))
-                  return
-              report.pop("reason")
-              report["status"] = "findings" if findings else "clean"
-
-          def scan():
-              if not token:
-                  report["status"] = "missing-token"
-                  return
-              report["reason"] = "git-input"
-              with tempfile.TemporaryDirectory() as home:
-                  skills = Path(home, "skills")
-                  repo = Path(os.environ["GITHUB_WORKSPACE"], "input")
-                  def git(*args):
-                      return subprocess.check_output(["git", "-C", repo, *args], stderr=subprocess.DEVNULL)
-
-                  # Read regular blobs only. No symlinks, config, hooks or executable helpers.
-                  expected = []
-                  tree = git("ls-tree", "-rz", "HEAD", "--", ".agents/skills")
-                  for entry in tree.split(b"\0"):
-                      if not entry:
-                          continue
-                      meta, name = entry.decode().split("\t", 1)
-                      mode, kind, oid = meta.split()
-                      match = re.fullmatch(r"\.agents/skills/([a-zA-Z0-9_-]+)/SKILL\.md", name)
-                      if not match or mode != "100644" or kind != "blob" or int(git("cat-file", "-s", oid)) > 256000:
-                          return
-                      target = skills / match[1] / "SKILL.md"
-                      target.parent.mkdir(parents=True)
-                      target.write_bytes(git("cat-file", "blob", oid))
-                      expected.append(match[1])
-                  if not expected:
-                      report["reason"] = "no-skills"
-                      return
-                  report["reason"] = "scanner-launch"
-                  env = {"HOME": home, "PATH": os.environ["PATH"], "SNYK_TOKEN": token}
-                  result = subprocess.run(
-                      ["snyk-agent-scan", "scan", "--json", "--show-analysis-results", str(skills)],
-                      cwd=home, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                      stderr=subprocess.DEVNULL, timeout=240, check=False)
-                  evaluate(result, expected)
-
-          try:
-              scan()
-          except subprocess.TimeoutExpired:
-              report["reason"] = "timeout"
-          except Exception:
-              # Preserve stage, never include exception text, stdout or stderr.
-              report["status"] = "error"
-              report.setdefault("reason", "internal-error")
-          Path("snyk.json").write_text(json.dumps(report, indent=2))
-          print("Snyk Agent Scan:", report["status"], json.dumps(report, sort_keys=True))
-          raise SystemExit(int(report["status"] != "clean"))
+          root = Path(sys.argv[1])
+          root.mkdir()
+          tree = subprocess.check_output(["git", "ls-tree", "-rz", "HEAD", "--", ".agents/skills"])
+          for entry in tree.split(b"\0"):
+              if not entry:
+                  continue
+              match = re.fullmatch(rb"100644 blob ([0-9a-f]+)\t\.agents/skills/([a-zA-Z0-9_-]+)/SKILL\.md", entry)
+              if not match or int(subprocess.check_output(["git", "cat-file", "-s", match[1]])) > 256000:
+                  raise SystemExit("Unsafe skill input")
+              folder = root / match[2].decode("ascii")
+              folder.mkdir()
+              (folder / "SKILL.md").write_bytes(subprocess.check_output(["git", "cat-file", "blob", match[1]]))
+          PY
+          chmod 644 "$RUNNER_TEMP/cisco.py"
+          chmod -R a+rX "$RUNNER_TEMP/skills"
+          code=0
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --user 65534:65534 --tmpfs /tmp:rw,noexec,nosuid,size=256m -e HOME=/tmp -w /tmp \
+            -v "$RUNNER_TEMP/cisco.py:/scanner.py:ro" -v "$RUNNER_TEMP/skills:/skills:ro" \
+            local-skill-scanner python -I /scanner.py /skills > "$RUNNER_TEMP/result.json" || code=$?
+          if [[ ! -s "$RUNNER_TEMP/result.json" ]]; then
+            echo '{"status":"error","reason":"no-report"}' > "$RUNNER_TEMP/cisco.json"
+            exit 1
+          fi
+          mv "$RUNNER_TEMP/result.json" "$RUNNER_TEMP/cisco.json"
+          exit "$code"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: agent-snyk-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/snyk.json
+          name: agent-cisco-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cisco.json
           retention-days: 60
           if-no-files-found: error
 
   comment:
-    needs: [static, snyk]
+    needs: [static, cisco]
     if: always() && !cancelled() && github.event.pull_request.head.repo.id == github.event.repository.id && github.actor != 'dependabot[bot]'
     permissions:
       actions: read

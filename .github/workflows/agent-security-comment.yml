@@ -94,7 +94,7 @@ jobs:
           lines = [marker, "### Varnost razvojnih agentov", ""]
           labels = {"success": "uspešno", "failure": "neuspešno", "skipped": "ni izvedeno",
                     "cancelled": "preklicano", "timed_out": "čas je potekel"}
-          for name, title in [("agent-static", "Statični pregled"), ("agent-snyk", "Snyk Agent Scan")]:
+          for name, title in [("agent-static", "Statični pregled"), ("agent-cisco", "Cisco AI Defense Skill Scanner")]:
               job = statuses.get(name, {})
               attempt = job.get("run_attempt") or run["run_attempt"]
               status = labels.get(job.get("conclusion"), "ni podatka")
