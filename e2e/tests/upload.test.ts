@@ -24,5 +24,5 @@ test("E2E-02 Nalaganje računa", async ({ page, world }) => {
   await page.goBack();
   await expect(row).toBeVisible();
   await page.reload();
-  await expect(row).toContainText("V obdelavi");
+  await expect(row).toContainText("NAMERNI PADEC E2E-02");
 });
