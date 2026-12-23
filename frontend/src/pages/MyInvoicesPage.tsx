@@ -21,91 +21,158 @@ export default function MyInvoicesPage() {
   const [filter, setFilter] = useState(FILTERS[0]);
   const [page, setPage] = useState(1);
   const [data, setData] = useState<Page<InvoiceListItem> | null>(null);
+  const [loadError, setLoadError] = useState(false);
 
   useEffect(() => {
+    let active = true;
     const params = new URLSearchParams({
       page: String(page),
       status: filter.status,
     });
     apiFetch(`/api/invoices?${params}`)
-      .then((res) => res.json())
-      .then(setData);
+      .then((res) => {
+        if (!res.ok) throw new Error("Nalaganje računov ni uspelo.");
+        return res.json();
+      })
+      .then((result) => {
+        if (active) setData(result);
+      })
+      .catch(() => {
+        if (active) setLoadError(true);
+      });
+    return () => {
+      active = false;
+    };
   }, [filter, page]);
 
+  function selectFilter(nextFilter: (typeof FILTERS)[number]) {
+    if (nextFilter === filter && page === 1) return;
+    setData(null);
+    setLoadError(false);
+    setFilter(nextFilter);
+    setPage(1);
+  }
+
+  function changePage(nextPage: number) {
+    setLoadError(false);
+    setPage(nextPage);
+  }
+
   const showCompany = new Set(data?.items.map((i) => i.client.id)).size > 1;
+  const loading = !data || data.page !== page;
 
   return (
     <>
-      <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+      <div className="invoice-list-heading">
         <h1>Moji računi</h1>
         <Link to="/upload" className="button">
           + Naloži račun
         </Link>
       </div>
 
-      <div style={{ display: "flex", gap: 8, marginBottom: 12 }}>
+      <div
+        className="invoice-list-filters"
+        role="group"
+        aria-label="Filtriraj račune"
+      >
         {FILTERS.map((f) => (
           <button
             key={f.label}
-            onClick={() => {
-              setFilter(f);
-              setPage(1);
-            }}
-            style={{ fontWeight: f === filter ? "bold" : "normal" }}
+            aria-pressed={f === filter}
+            onClick={() => selectFilter(f)}
           >
             {f.label}
           </button>
         ))}
       </div>
 
-      {data?.items.length === 0 && <p>Ni računov.</p>}
-      {!!data?.items.length && (
-        <table
-          border={1}
-          cellPadding={6}
-          style={{ borderCollapse: "collapse", width: "100%" }}
+      {loadError ? (
+        <p role="alert">Računov ni bilo mogoče naložiti. Osvežite stran.</p>
+      ) : loading ? (
+        <p role="status">Nalaganje računov …</p>
+      ) : data?.items.length === 0 ? (
+        <div className="invoice-list-empty">
+          {data.total > 0 ? (
+            <>
+              <p>Na tej strani ni računov.</p>
+              {page > 1 ? (
+                <button onClick={() => changePage(1)}>Na prvo stran</button>
+              ) : (
+                <span>Osvežite stran.</span>
+              )}
+            </>
+          ) : filter.status ? (
+            <>
+              <p>Ni računov z izbranim statusom.</p>
+              <button onClick={() => selectFilter(FILTERS[0])}>
+                Prikaži vse račune
+              </button>
+            </>
+          ) : (
+            <>
+              <p>Ni računov.</p>
+              <span>
+                Naložite prvi račun za spremljanje njegove obdelave in plačila.
+              </span>
+            </>
+          )}
+        </div>
+      ) : null}
+      {!loadError && !!data?.items.length && (
+        <div
+          className="invoice-list-scroll"
+          role="region"
+          aria-label="Seznam računov"
+          aria-busy={loading}
+          tabIndex={0}
         >
-          <thead>
-            <tr>
-              <th>Naloženo</th>
-              {showCompany && <th>Podjetje</th>}
-              <th>Izdajatelj</th>
-              <th>Znesek</th>
-              <th>Rok plačila</th>
-              <th>Status</th>
-              <th>Izvirnik</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.items.map((i) => (
-              <tr key={i.id}>
-                <td>{formatDate(i.createdAt)}</td>
-                {showCompany && <td>{i.client.name}</td>}
-                <td>{i.issuerName ?? "–"}</td>
-                <td style={{ textAlign: "right" }}>
-                  {formatAmount(i.amount, i.currency)}
-                </td>
-                <td>{formatDate(i.dueDate)}</td>
-                <td>{clientStatusLabel(i)}</td>
-                <td>
-                  <Link to={`/invoices/${i.id}/document`}>Ogled in tisk</Link>
-                </td>
+          <table className="invoice-list-table">
+            <thead>
+              <tr>
+                <th scope="col">Naloženo</th>
+                {showCompany && <th scope="col">Podjetje</th>}
+                <th scope="col">Izdajatelj</th>
+                <th scope="col" className="invoice-amount">
+                  Znesek
+                </th>
+                <th scope="col">Rok plačila</th>
+                <th scope="col">Status</th>
+                <th scope="col">Izvirnik</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {data.items.map((i) => (
+                <tr key={i.id}>
+                  <td className="invoice-date">{formatDate(i.createdAt)}</td>
+                  {showCompany && <td>{i.client.name}</td>}
+                  <td>{i.issuerName ?? "–"}</td>
+                  <td className="invoice-amount">
+                    {formatAmount(i.amount, i.currency)}
+                  </td>
+                  <td className="invoice-date">{formatDate(i.dueDate)}</td>
+                  <td>
+                    <span className="invoice-status" data-status={i.status}>
+                      {clientStatusLabel(i)}
+                    </span>
+                    {i.status === "RETURNED" && i.statusReason && (
+                      <div className="invoice-status-reason">
+                        {i.statusReason}
+                      </div>
+                    )}
+                  </td>
+                  <td>
+                    <Link to={`/invoices/${i.id}/document`}>Ogled in tisk</Link>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
 
       {data && data.totalPages > 1 && (
-        <div
-          style={{
-            display: "flex",
-            gap: 8,
-            marginTop: 12,
-            alignItems: "center",
-          }}
-        >
-          <button disabled={page <= 1} onClick={() => setPage(page - 1)}>
+        <div className="invoice-list-pagination">
+          <button disabled={page <= 1} onClick={() => changePage(page - 1)}>
             ← Nazaj
           </button>
           <span>
@@ -113,7 +180,7 @@ export default function MyInvoicesPage() {
           </span>
           <button
             disabled={page >= data.totalPages}
-            onClick={() => setPage(page + 1)}
+            onClick={() => changePage(page + 1)}
           >
             Naprej →
           </button>

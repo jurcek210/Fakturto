@@ -67,9 +67,9 @@ export function clientStatusLabel(i: InvoiceListItem) {
       return "Pripravljen za plačilo";
     case "PAID":
     case "ARCHIVED":
-      return `Plačan dne ${formatDate(i.paidOn)}`;
+      return i.paidOn ? `Plačan dne ${formatDate(i.paidOn)}` : "Plačan";
     case "RETURNED":
-      return `Vrnjen: ${i.statusReason ?? ""}`;
+      return "Vrnjen";
     case "REJECTED":
       return "Zavrnjen";
   }
