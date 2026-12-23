@@ -1,0 +1,73 @@
+name: Agent policy
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited, ready_for_review, converted_to_draft, labeled, unlabeled]
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+  actions: read
+
+jobs:
+  policy:
+    name: agent-policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Reject unverified queue membership
+        if: github.event_name == 'merge_group'
+        run: |
+          echo "::error::Članstvo skupine in odobritve posameznih PR-jev še niso preverljivi."
+          exit 1
+
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: github.event_name == 'pull_request'
+        with:
+          node-version: 22
+      - name: Check PR against policy from base SHA
+        if: github.event_name == 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+          EXPECTED_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$PR" =~ ^[1-9][0-9]*$ && "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_BASE" ]]
+          api="repos/$GITHUB_REPOSITORY"
+          jobs="$api/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs"
+          job_sha=$(gh api "$jobs" --jq '.jobs[] | select(.name == "agent-policy") | .head_sha')
+          echo "PR #$PR · head $EXPECTED_HEAD · job $job_sha · base $EXPECTED_BASE"
+          if [[ "$job_sha" != "$EXPECTED_HEAD" ]]; then
+            echo "::error::Job ni vezan na pričakovani SHA."
+            exit 1
+          fi
+          if [[ ! -f tools/agent-workflow/check-pr.mjs ]]; then
+            # Initial human PR introducing the policy cannot load it from main yet.
+            gh api "$api/pulls/$PR" | jq -e --arg sha "$EXPECTED_HEAD" \
+              '.head.sha == $sha and .user.type == "User"' >/dev/null || {
+                echo "::error::Na osnovni veji še ni politike za agentni PR."
+                exit 1
+              }
+            echo "not-applicable · človeški PR pred namestitvijo politike"
+          else
+            node tools/agent-workflow/check-pr.mjs
+          fi
+          current=$(gh api "$api/pulls/$PR" --jq .head.sha)
+          if [[ "$current" != "$EXPECTED_HEAD" ]]; then
+            echo "::error::Med preverjanjem se je spremenil SHA."
+            exit 1
+          fi

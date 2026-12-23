@@ -1,0 +1,26 @@
+name: Naloga
+description: Opiši omejeno razvojno nalogo.
+type: Task
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ne vključuj skrivnosti ali osebnih podatkov. Pred omembo agenta preveri tip Task in nastavi natanko eno oznako `size:small` ali `size:large`.
+  - type: textarea
+    id: scope
+    attributes:
+      label: Naloga
+      description: Opiši želeno spremembo in kaj je zunaj njenega obsega.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Kriteriji sprejema
+      description: Kako lahko preverimo uspešen rezultat? Navedi tudi robne primere.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Povezane specifikacije, ADR-ji in omejitve

@@ -144,3 +144,25 @@ Ne obidi sandboxa ali nastavljenih varnostnih omejitev.
 - Ne izvajaj commita, pusha ali združevanja brez dovoljenja.
 - Pred zaključkom preglej diff in izvedi preverjanja iz razdelka 5.
 - Poročaj o spremembah, rezultatih preverjanj in omejitvah.
+
+## 10. Avtomatiziran razvoj s Pullfrog
+
+Ta razdelek dopolnjuje razdelke 5–9. Ne daje dovoljenja za spreminjanje zaščitenih datotek, commit, push ali združitev. Agent nikoli ne piše neposredno na `main` in ne sme obiti zaščite vej, preverjanj ali omejitev okolja.
+
+- Pred začetkom potrdi tip naloge in natanko eno oznako `size:small` ali `size:large`. Uporabi GitHub Issue Type. Samo v osebnem repozitoriju brez omogočenih tipov in ob potrjeni odsotnosti tipa na issueju uporabi eno od oznak `type:bug`, `type:task`, `type:feature`. Če podatki manjkajo ali si nasprotujejo, ustavi avtomatizacijo.
+- Za vsak issue uporabi svojo delovno vejo in en PR. V opis PR dodaj povezavo `Closes #<številka>`. Popravke in dokumentacijo ohrani v istem PR.
+- **Majhen Bug.** Reproduciraj napako, ugotovi vzrok, dodaj regresijski test in omeji popravek na napako. Preveri, da test zazna napako pred popravkom in po njem uspe.
+- **Majhen Task.** Omeji spremembo na zahtevano nalogo in preveri prizadeto vedenje.
+- **Velik Bug ali Task.** Pred implementacijo zapiši načrt sprememb, tveganja in strategijo preverjanja z merili uspeha. Pri napaki ohrani zahtevo po reprodukciji in regresijskem testu.
+- **Feature obeh velikosti.** Pred implementacijo pripravi `docs/specs/<številka>-<ime>/spec.md`, `plan.md` in `tasks.md` po vzoru obstoječih specifikacij. Pri majhni funkcionalnosti jedrnato opiši obseg, kriterije sprejema, korake in teste. Pri veliki dodaj odvisnosti, vpliv na arhitekturo in ADR-je, tveganja ter strategijo integracijskih in robnih preizkusov.
+- Implementator izvede lastne teste in pregleda diff. Neodvisni pregled in potrditev zadnjega SHA opravi ločena vloga v drugem izvajanju. Implementator ne sme sam izdati te odobritve.
+- Po začetni implementaciji sta na PR dovoljena skupaj največ dva samodejna poskusa popravljanja za CI in pregled kode. Nov commit ali ponovitev izvajanja števca ne ponastavi. Ob izčrpanju dodaj `needs-human` in ustavi samodejne popravke. Oznaka `agent:paused` ustavi avtomatizacijo tudi ob uspešnih preverjanjih.
+- Človeška odobritev zadnjega SHA je obvezna za Feature, `size:large`, `needs-human` in občutljive spremembe. Samo majhen Bug ali Task brez teh omejitev je lahko kandidat za samodejno združitev po uspešnih zahtevanih preverjanjih in neodvisnem pregledu. Klasifikacija sama ne dovoljuje združitve.
+
+### Dokaz načrtovanja
+
+Majhen Bug ali Task ne zahteva ločenega načrta. Za velik Bug ali Task pripravi `docs/agent-plans/issue-<številka>.md`. Za Feature uporabi novo mapo `docs/specs/<NNN>-<ime>/` z naslednjo prosto zaporedno številko in malimi črkami, številkami ter vezaji v imenu. Številka specifikacije je ločena od številke issueja.
+
+V vsak zahtevani dokument dodaj samostojno vrstico `Issue: #<številka>` in vsebinsko izpolni razdelke iz [pravil načrtovanja](tools/agent-workflow/README.md#dokaz-načrtovanja). Po pridobitvi dovoljenja zabeleži načrtovalne dokumente v ločenem commitu pred vsako drugo spremembo, tudi pred testi. Ohrani jih do pregleda. Za preverljivo zaporedje ohrani linearno zgodovino PR-ja in pred pregledom ne združi načrta z implementacijo v isti commit.
+
+Programska pravila in lokalni preizkusi so opisani v [tools/agent-workflow/README.md](tools/agent-workflow/README.md).
