@@ -17,6 +17,47 @@ const FILTERS = [
   { label: "Plačani", status: "PAID,ARCHIVED" },
 ];
 
+function InvoiceListEmptyState({
+  total,
+  page,
+  filterStatus,
+  onFirstPage,
+  onClearFilter,
+}: {
+  total: number;
+  page: number;
+  filterStatus: string;
+  onFirstPage: () => void;
+  onClearFilter: () => void;
+}) {
+  return (
+    <div className="invoice-list-empty">
+      {total > 0 ? (
+        <>
+          <p>Na tej strani ni računov.</p>
+          {page > 1 ? (
+            <button onClick={onFirstPage}>Na prvo stran</button>
+          ) : (
+            <span>Osvežite stran.</span>
+          )}
+        </>
+      ) : filterStatus ? (
+        <>
+          <p>Ni računov z izbranim statusom.</p>
+          <button onClick={onClearFilter}>Prikaži vse račune</button>
+        </>
+      ) : (
+        <>
+          <p>Ni računov.</p>
+          <span>
+            Naložite prvi račun za spremljanje njegove obdelave in plačila.
+          </span>
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function MyInvoicesPage() {
   const [filter, setFilter] = useState(FILTERS[0]);
   const [page, setPage] = useState(1);
@@ -91,32 +132,13 @@ export default function MyInvoicesPage() {
       ) : loading ? (
         <p role="status">Nalaganje računov …</p>
       ) : data?.items.length === 0 ? (
-        <div className="invoice-list-empty">
-          {data.total > 0 ? (
-            <>
-              <p>Na tej strani ni računov.</p>
-              {page > 1 ? (
-                <button onClick={() => changePage(1)}>Na prvo stran</button>
-              ) : (
-                <span>Osvežite stran.</span>
-              )}
-            </>
-          ) : filter.status ? (
-            <>
-              <p>Ni računov z izbranim statusom.</p>
-              <button onClick={() => selectFilter(FILTERS[0])}>
-                Prikaži vse račune
-              </button>
-            </>
-          ) : (
-            <>
-              <p>Ni računov.</p>
-              <span>
-                Naložite prvi račun za spremljanje njegove obdelave in plačila.
-              </span>
-            </>
-          )}
-        </div>
+        <InvoiceListEmptyState
+          total={data.total}
+          page={page}
+          filterStatus={filter.status}
+          onFirstPage={() => changePage(1)}
+          onClearFilter={() => selectFilter(FILTERS[0])}
+        />
       ) : null}
       {!loadError && !!data?.items.length && (
         <div
