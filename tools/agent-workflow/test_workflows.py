@@ -1,0 +1,78 @@
+"""Check the workflow event matrix offline without evaluating arbitrary expressions."""
+from pathlib import Path
+import unittest
+
+import yaml
+
+
+ROOT = Path(__file__).resolve().parents[2] / ".github/workflows"
+
+
+def load(name):
+    with (ROOT / name).open(encoding="utf-8") as file:
+        return yaml.load(file, Loader=yaml.BaseLoader)
+
+
+CI = load("ci-cd.yml")
+POLICY = load("agent-policy.yml")
+DEPLOY = {"publish-image", "migrate", "deploy-backend", "deploy-frontend"}
+CORE = {"lint", "build", "test"}
+EXTRA = {"e2e", "megalinter"}
+
+
+def enabled(condition, event, ref):
+    if condition is None:
+        return True
+    if condition == "github.event_name == 'pull_request' || github.event_name == 'merge_group'":
+        return event in {"pull_request", "merge_group"}
+    if condition == "github.event_name == 'push' && github.ref == 'refs/heads/main'":
+        return event == "push" and ref == "refs/heads/main"
+    raise AssertionError(condition)
+
+
+class Workflows(unittest.TestCase):
+    def matrix(self, event, ref, expected):
+        jobs = CI["jobs"]
+        actual = {key for key in CORE | EXTRA | DEPLOY if enabled(jobs[key].get("if"), event, ref)}
+        self.assertEqual(actual, expected)
+
+    def test_pull_request(self):
+        self.assertEqual(CI["on"]["pull_request"]["branches"], ["main"])
+        self.matrix("pull_request", "refs/pull/42/merge", CORE | EXTRA)
+
+    def test_queue_no_deployment_or_comments(self):
+        for workflow in [CI, POLICY]:
+            self.assertEqual(workflow["on"]["merge_group"]["types"], ["checks_requested"])
+        self.matrix("merge_group", "refs/heads/gh-readonly-queue/main/pr-42", CORE | EXTRA)
+        for job in ["e2e-comment", "megalinter-comment"]:
+            self.assertIn("github.event_name == 'pull_request' &&", CI["jobs"][job]["if"])
+            self.assertIn("github.event.workflow_run.event == 'pull_request' &&",
+                          load(job + ".yml")["jobs"]["comment"]["if"])
+
+    def test_push(self):
+        self.assertEqual(CI["on"]["push"]["branches"], ["main"])
+        self.matrix("push", "refs/heads/main", CORE | DEPLOY)
+        self.matrix("push", "refs/heads/gh-readonly-queue/main/pr-42", CORE)
+
+    def test_quality_refs(self):
+        steps = CI["jobs"]["megalinter"]["steps"]
+        env = next(step["env"] for step in steps if "BASE_SHA" in step.get("env", {}))
+        for key in ["head", "base"]:
+            self.assertEqual(env[key.upper() + "_SHA"],
+                "${{ github.event.merge_group." + key + "_sha || github.event.pull_request." + key + ".sha }}")
+        self.assertEqual(steps[0]["with"]["ref"], env["HEAD_SHA"])
+
+    def test_read_only_policy_and_queue_rejection(self):
+        self.assertEqual(set(POLICY["permissions"].values()), {"read"})
+        self.assertEqual(set(POLICY["on"]), {"pull_request", "merge_group"})
+        steps = POLICY["jobs"]["policy"]["steps"]
+        self.assertEqual(steps[0]["if"], "github.event_name == 'merge_group'")
+        self.assertIn("exit 1", steps[0]["run"])
+        self.assertEqual(steps[1]["with"]["ref"], "${{ github.event.pull_request.base.sha }}")
+        self.assertEqual(steps[1]["with"]["persist-credentials"], "false")
+        self.assertIn('"$job_sha" != "$EXPECTED_HEAD"', steps[-1]["run"])
+        self.assertIn('"$current" != "$EXPECTED_HEAD"', steps[-1]["run"])
+
+
+if __name__ == "__main__":
+    unittest.main()

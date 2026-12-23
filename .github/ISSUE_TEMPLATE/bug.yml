@@ -1,0 +1,26 @@
+name: Napaka
+description: Prijavi ponovljivo napako.
+type: Bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ne vključuj skrivnosti ali osebnih podatkov. Pred omembo agenta preveri tip Bug in nastavi natanko eno oznako `size:small` ali `size:large`.
+  - type: textarea
+    id: scope
+    attributes:
+      label: Napaka
+      description: Navedi korake za reprodukcijo, dejanski rezultat in pričakovano vedenje.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Kriteriji sprejema
+      description: Kako lahko preverimo uspešen rezultat? Navedi tudi robne primere.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Povezane specifikacije, ADR-ji in omejitve

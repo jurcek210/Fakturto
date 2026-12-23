@@ -1,0 +1,26 @@
+name: Funkcionalnost
+description: Predlagaj novo funkcionalnost.
+type: Feature
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ne vključuj skrivnosti ali osebnih podatkov. Pred omembo agenta preveri tip Feature in nastavi natanko eno oznako `size:small` ali `size:large`.
+  - type: textarea
+    id: scope
+    attributes:
+      label: Funkcionalnost
+      description: Navedi uporabniško vlogo, cilj in korist. Pred implementacijo pripravi spec.md, plan.md in tasks.md v docs/specs/.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Kriteriji sprejema
+      description: Kako lahko preverimo uspešen rezultat? Navedi tudi robne primere.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Povezane specifikacije, ADR-ji in omejitve
