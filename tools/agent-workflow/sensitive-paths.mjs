@@ -5,7 +5,7 @@ const sensitive = [
   /(?:^|\/)(?:AGENTS\.md|CODEOWNERS|\.mcp\.json|\.vscode\/mcp\.json|\.mega-linter\.yml|\.semgrep\.yml|\.semgrepignore|\.jscpd\.json|eslint\.config\.\w+)$/i,
   // Access checks also live in route handlers and the React router.
   /^backend\/src\/(?:middleware|routes)\//i,
-  /^backend\/src\/(?:access|app|config|db|server|registrationQuota|userInvitations|invoiceArchive|storage|upload)\.ts$/i,
+  /^backend\/src\/(?:access|app|config|db|server|registrationQuota|userInvitations|invoiceArchive|invoiceArchiveCsv|invoiceStatus|storage|upload)\.ts$/i,
   /^frontend\/src\/(?:auth|main|Layout|components\/(?:RequireAuth|HomeRedirect)|pages\/(?:Login|Register|UserInvitations)Page)\.tsx$/i,
   // Schema, migrations, seeds and database configuration.
   /^backend\/prisma\//i,

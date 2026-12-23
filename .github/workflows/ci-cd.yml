@@ -15,6 +15,36 @@ permissions:
 
 jobs:
 
+  agent-policy-tests:
+    name: agent-policy-tests
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Prepare Python test dependencies without repository context
+        run: |
+          docker build -t policy-python - <<'EOF'
+          FROM python:3.12-slim
+          RUN pip install --no-cache-dir --only-binary=:all: PyYAML==6.0.3
+          EOF
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            tools/agent-workflow
+            .github/workflows
+      - name: Test candidate policy and workflows offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          sandbox=(--rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges
+            --user 65534:65534 -v "$GITHUB_WORKSPACE:/src:ro" -w /src)
+          docker run "${sandbox[@]}" node:22-alpine node --test 'tools/agent-workflow/*.test.mjs'
+          docker run "${sandbox[@]}" policy-python python -I tools/agent-workflow/test_workflows.py
+
   lint:
     name: lint
     runs-on: ubuntu-latest

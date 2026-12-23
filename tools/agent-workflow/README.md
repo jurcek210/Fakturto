@@ -40,6 +40,42 @@ Enotni seznam je v [sensitive-paths.mjs](sensitive-paths.mjs). Zajema GitHub, Co
 
 Pregled upošteva dodajanje, spremembo in izbris. Pri preimenovanju in kopiranju zahteva tudi `previous_filename`. Uporabljaj Git poti relativno na koren repozitorija. Pravila po poteh ne zaznajo občutljive logike v poljubni drugi datoteki. Prihodnji krmilnik mora uporabiti zaupanja vredno različico politike iz zaščitene veje.
 
+## Začetna nastavitev repozitorija
+
+Pred prvo nalogo naj skrbnik v **Settings → General → Features** preveri,
+da je možnost **Issues** vključena. Preveri tudi, da lahko uporabnik izbere
+tip Bug, Task ali Feature in dodeli oznake. Predloge so na voljo po vključitvi
+v privzeto vejo. Predloge same ne ustvarijo oznak.
+
+V PowerShellu z avtenticiranim GitHub CLI najprej preveri stanje. Za ustvarjanje
+oznak potrebuješ pravico za njihovo urejanje. Zanka ustvari samo manjkajoče
+oznake in ohrani že nastavljene barve ter opise.
+
+```powershell
+$repo = 'jurcek210/Fakturto'
+$enabled = gh api "repos/$repo" --jq .has_issues
+if ($LASTEXITCODE -ne 0 -or $enabled -ne 'true') { throw 'Preveri dostop in omogoči Issues.' }
+$existing = gh api "repos/$repo/labels?per_page=100" --paginate --jq '.[].name'
+if ($LASTEXITCODE -ne 0) { throw 'Branje oznak ni uspelo.' }
+$required = @{
+  'size:small' = '2DA44E'
+  'size:large' = 'FBCA04'
+  'agent:paused' = '6E7781'
+  'needs-human' = 'B60205'
+  'sensitive' = 'D93F0B'
+}
+foreach ($label in $required.Keys) {
+  if ($existing -notcontains $label) {
+    gh label create $label --repo $repo --color $required[$label]
+    if ($LASTEXITCODE -ne 0) { throw "Ustvarjanje oznake $label ni uspelo." }
+  }
+}
+```
+
+Le za osebni repozitorij brez omogočenih tipov pred zanko dodaj še
+`$required['type:bug'] = 'D73A4A'`, `$required['type:task'] = '0075CA'` in
+`$required['type:feature'] = '8957E5'`. Fakturto ima omogočene vse tri tipe.
+
 ## Od issueja do PR-ja
 
 1. V Issues izberi predlogo Bug, Task ali Feature in izpolni obseg ter kriterije sprejema. Preveri dodeljeni tip. GitHub GraphQL je za osebni repozitorij jurcek210/Fakturto vrnil tri omogočene tipe. Prazno polje pri posameznem issueju zato zahteva izbiro tipa.
@@ -50,7 +86,7 @@ Pregled upošteva dodajanje, spremembo in izbris. Pri preimenovanju in kopiranju
 
 4. Preveri rezultat in uporabi lokalni validator. Obstoječa omemba je edini predvideni sprožilec implementacije. Navodilo agentu ne zagotavlja izvedbe, preprečitve drugega zagona ali varnostne zaščite. Workflow agent-policy preveri PR. Zaščita veje še ne zahteva njegovega rezultata.
 
-### Predlog oznak
+### Obvezne in nadomestne oznake
 
 | Oznake | Pomen |
 | --- | --- |
@@ -107,6 +143,13 @@ To dokazuje zaporedje v trenutnem grafu commitov. Po prepisu zgodovine prvotnega
 dejansko povezavo z zahtevami in primernost obsega.
 
 ## GitHub Actions in omejitve
+
+Job `agent-policy-tests` v [CI/CD](../../.github/workflows/ci-cd.yml) testira
+predlagano kodo na SHA glave PR-ja oziroma kandidata Merge Queue. Za prevzem
+ima samo `contents: read`, brez shranjevanja poverilnic. Node.js 22 in Python
+3.12 s PyYAML izvajata teste v ločenih vsebnikih brez omrežja, zapisovanja
+v repozitorij in posredovanja žetonov. Uspeh testov ne nadomesti ločene
+presoje PR-ja s politiko iz osnovne veje.
 
 [agent-policy](../../.github/workflows/agent-policy.yml) teče ob dogodkih PR proti main
 in ima samo bralna dovoljenja. Na runnerju uporabi kodo osnovnega SHA brez namestitve

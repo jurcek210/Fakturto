@@ -97,6 +97,29 @@ for (const label of ["agent:paused", "needs-human", "sensitive"]) {
   });
 }
 
+for (const filename of [
+  "backend/src/invoiceStatus.ts",
+  "backend/src/invoiceArchiveCsv.ts",
+]) {
+  test("invoice security requires approval: " + filename, () => {
+    for (const change of [
+      { filename, status: "modified" },
+      { filename, status: "removed" },
+      {
+        filename: "docs/note.md",
+        status: "renamed",
+        previous_filename: filename,
+      },
+    ]) {
+      const result = evaluate({ files: [change] });
+      assert.equal(result.valid, true);
+      assert.deepEqual(result.sensitivePaths, [filename]);
+      assert.equal(result.requiresHuman, true);
+      assert.equal(result.autoMergeEligible, false);
+    }
+  });
+}
+
 test("small bug with a sensitive deletion or modification", () => {
   for (const filename of [
     ".github/workflows/pullfrog.yml",

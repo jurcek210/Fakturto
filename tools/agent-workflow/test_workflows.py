@@ -17,7 +17,7 @@ CI = load("ci-cd.yml")
 POLICY = load("agent-policy.yml")
 DEPLOY = {"publish-image", "migrate", "deploy-backend", "deploy-frontend"}
 CORE = {"lint", "build", "test"}
-EXTRA = {"e2e", "megalinter"}
+EXTRA = {"e2e", "megalinter", "agent-policy-tests"}
 
 
 def enabled(condition, event, ref):
@@ -61,6 +61,21 @@ class Workflows(unittest.TestCase):
             self.assertEqual(env[key.upper() + "_SHA"],
                 "${{ github.event.merge_group." + key + "_sha || github.event.pull_request." + key + ".sha }}")
         self.assertEqual(steps[0]["with"]["ref"], env["HEAD_SHA"])
+
+    def test_candidate_tests_are_separate_and_read_only(self):
+        job = CI["jobs"]["agent-policy-tests"]
+        self.assertEqual(job["permissions"], {"contents": "read"})
+        self.assertNotIn("secrets.", str(job))
+        self.assertNotIn("github.token", str(job))
+        checkout = next(step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@"))
+        self.assertEqual(checkout["with"]["persist-credentials"], "false")
+        self.assertEqual(checkout["with"]["ref"],
+                         "${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}")
+        script = job["steps"][-1]["run"]
+        self.assertIn("--network none", script)
+        self.assertIn("--read-only", script)
+        self.assertIn("node --test 'tools/agent-workflow/*.test.mjs'", script)
+        self.assertIn("python -I tools/agent-workflow/test_workflows.py", script)
 
     def test_read_only_policy_and_queue_rejection(self):
         self.assertEqual(set(POLICY["permissions"].values()), {"read"})
