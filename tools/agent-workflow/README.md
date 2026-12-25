@@ -1,5 +1,7 @@
 # Pravila razvoja s Pullfrog
 
+[Neodvisni pregled, krmilnik popravkov in varni preizkus](REPAIR.md)
+
 [Projektna navodila](../../AGENTS.md#10-avtomatiziran-razvoj-s-pullfrog) veljajo tudi pri delu na ločeni veji za posamezen issue. Klasifikacija in simulirani testi delujejo lokalno brez dostopa do GitHuba ali dodatnih paketov. Za preverjanje dejanskega PR-ja potrebuješ GitHub CLI in omrežje.
 
 | Tip | size:small | size:large |

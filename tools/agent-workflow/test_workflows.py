@@ -89,5 +89,49 @@ class Workflows(unittest.TestCase):
         self.assertIn('"$current" != "$EXPECTED_HEAD"', steps[-1]["run"])
 
 
+class RepairWorkflow(unittest.TestCase):
+    def test_trust_boundary(self):
+        config = load("agent-repair.yml")
+        self.assertEqual(set(config["on"]), {"workflow_dispatch", "schedule"})
+        self.assertEqual(config["concurrency"]["cancel-in-progress"], "false")
+        jobs = config["jobs"]
+        self.assertIn("refs/heads/main", jobs["preview"]["if"])
+        for job in jobs.values():
+            self.assertEqual(job["steps"][0]["with"], {
+                "ref": "${{ github.sha }}", "persist-credentials": "false"})
+            self.assertNotIn("secrets.", str(job))
+        self.assertEqual(set(jobs["preview"]["permissions"].values()), {"read"})
+        self.assertNotIn("id-token", jobs["reserve"]["permissions"])
+        self.assertEqual(jobs["repair"]["permissions"]["contents"], "read")
+
+    def test_pinned_actions_and_single_use_dispatch(self):
+        jobs = load("agent-repair.yml")["jobs"]
+        for job in jobs.values():
+            for step in job["steps"]:
+                if "uses" in step:
+                    self.assertRegex(step["uses"], r"^[^@]+@[0-9a-f]{40}$")
+        reserve = jobs["reserve"]
+        self.assertIn("steps.consume.outputs.targets", reserve["outputs"]["targets"])
+        self.assertEqual(reserve["steps"][-1]["id"], "consume")
+        self.assertIn("repair-cli.mjs launch", reserve["steps"][-1]["run"])
+        self.assertIn("steps.claim.outputs.targets", reserve["steps"][-1]["env"]["TARGETS"])
+        repair = jobs["repair"]
+        self.assertIn("needs.reserve.outputs.targets", repair["strategy"]["matrix"]["target"])
+        self.assertIn("steps.guard.outputs.signals", repair["steps"][-1]["if"])
+
+    def test_no_live_reruns_or_dry_run_writes(self):
+        config = load("agent-repair.yml")
+        self.assertEqual(config["on"]["workflow_dispatch"]["inputs"]["dry_run"]["default"], "true")
+        for name in ("reserve", "repair"):
+            condition = config["jobs"][name]["if"]
+            for guard in ("!inputs.dry_run", "github.run_attempt == 1", "AGENT_AUTOMATION_ENABLED"):
+                self.assertIn(guard, condition)
+        repair = config["jobs"]["repair"]
+        self.assertEqual(repair["needs"], "reserve")
+        self.assertIn("repair-cli.mjs verify", repair["steps"][-2]["run"])
+        self.assertEqual(repair["steps"][-1]["with"]["shell"], "disabled")
+        self.assertEqual(repair["steps"][-1]["with"]["push"], "restricted")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -4,7 +4,7 @@ export function requireData(ok, reason = "invalid-response") {
   if (!ok) throw new Error(reason);
 }
 
-function gh(args, input) {
+export function gh(args, input) {
   try {
     return JSON.parse(
       execFileSync("gh", ["api", "--hostname", "github.com", ...args], {
