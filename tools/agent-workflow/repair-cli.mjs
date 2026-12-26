@@ -1,6 +1,6 @@
 import { appendFileSync } from "node:fs";
 import { client } from "./repair-api.mjs";
-import { control } from "./repair.mjs";
+import { processBatch } from "./repair.mjs";
 import { requireData } from "./github.mjs";
 
 const env = process.env;
@@ -25,43 +25,22 @@ function targets() {
   return api.open().map((number) => ({ number }));
 }
 
-const next = [];
-const batch = targets();
-requireData(
-  new Set(batch.map((t) => t.number)).size === batch.length,
-  "duplicate-pr",
-);
-for (const target of batch) {
-  const { number, sha, slot, issue } = target;
-  requireData(Number.isSafeInteger(number) && number > 0, "invalid-pr");
-  if (live) requireData(/^[0-9a-f]{40}$/.test(sha), "invalid-sha");
-  try {
-    const result = control(api, number, {
-      mode,
-      runId: Number(env.GITHUB_RUN_ID),
-      enabled: true,
-      expected: sha,
-      slot,
-      issue,
-    });
-    console.log(JSON.stringify(result));
-    if (["reserve", "escalate", "reserved", "launch"].includes(result.decision))
-      next.push({
-        number,
-        issue: result.issue,
-        sha: result.sha,
-        slot: result.slot,
-      });
-    if (mode === "verify") {
-      requireData(result.decision === "verified", "dispatch-blocked");
-      const signals = [...result.review.failed];
-      if (result.review.ai === "negative") signals.push("pullfrog-approval");
+try {
+  const { next, signals } = processBatch(
+    api,
+    targets(),
+    { mode, runId: Number(env.GITHUB_RUN_ID), enabled: true },
+    (result) => console.log(JSON.stringify(result)),
+  );
+  if (env.GITHUB_OUTPUT) {
+    if (signals.length)
       appendFileSync(env.GITHUB_OUTPUT, "signals=" + signals.join(", ") + "\n");
-    }
-  } catch (error) {
-    console.error("PR #" + number + " blocked:", error.message);
-    process.exitCode = 1;
+    appendFileSync(env.GITHUB_OUTPUT, "targets=" + JSON.stringify(next) + "\n");
   }
+} catch (error) {
+  const reason = /^[a-z-]+$/.test(error.message)
+    ? error.message
+    : "controller-error";
+  console.error("Agent repair failed: " + reason);
+  process.exitCode = 1;
 }
-if (env.GITHUB_OUTPUT)
-  appendFileSync(env.GITHUB_OUTPUT, "targets=" + JSON.stringify(next) + "\n");

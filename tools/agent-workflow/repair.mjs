@@ -1,3 +1,4 @@
+import { IneligiblePr } from "./validate-pr.mjs";
 import { requireData } from "./github.mjs";
 
 // A result SHA, not an automatic reservation or a trigger.
@@ -122,4 +123,43 @@ export function control(client, number, request) {
       mode
     ],
   };
+}
+
+function processTarget(api, target, request) {
+  const { number, sha, slot, issue } = target;
+  requireData(Number.isSafeInteger(number) && number > 0, "invalid-pr");
+  try {
+    return control(api, number, { ...request, expected: sha, slot, issue });
+  } catch (error) {
+    if (!(error instanceof IneligiblePr)) throw error;
+    return { number, decision: "blocked", reason: error.message };
+  }
+}
+
+// Publish a batch only after all systemic checks have passed.
+export function processBatch(api, batch, request, report) {
+  requireData(
+    new Set(batch.map((t) => t.number)).size === batch.length,
+    "duplicate-pr",
+  );
+  if (request.mode === "verify")
+    requireData(batch.length === 1, "invalid-dispatch");
+  const next = [];
+  const signals = [];
+  for (const target of batch) {
+    const result = processTarget(api, target, request);
+    report(result);
+    const { number, issue, sha, slot, decision } = result;
+    if (decision === "blocked") continue;
+    if (request.mode === "verify") {
+      requireData(decision === "verified", "dispatch-blocked");
+      signals.push(...result.review.failed);
+      if (result.review.ai === "negative") signals.push("pullfrog-approval");
+    } else if (
+      ["reserve", "escalate", "reserved", "launch"].includes(decision)
+    ) {
+      next.push({ number, issue, sha, slot });
+    }
+  }
+  return { next, signals };
 }

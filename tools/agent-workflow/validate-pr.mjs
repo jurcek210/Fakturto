@@ -4,6 +4,15 @@ import { github, requireData } from "./github.mjs";
 import { evaluatePolicy } from "./policy.mjs";
 
 const botId = 226033991;
+
+// Only confirmed policy decisions are local to a PR. API and integrity
+// failures remain fatal, including changed data on the second read.
+export class IneligiblePr extends Error {}
+
+function eligible(ok, reason) {
+  if (!ok) throw new IneligiblePr(reason);
+}
+
 function authorKind(author) {
   requireData(
     typeof author?.login === "string" &&
@@ -28,21 +37,35 @@ function authorKind(author) {
   return author.__typename === "User" ? "human" : "other-bot";
 }
 
-function issueInput(client, repo, number) {
-  const links = client.linked(number);
-  requireData(links.length === 1, "expected-one-issue");
-  const link = links[0];
-  requireData(link.repository?.nameWithOwner === repo, "foreign-issue");
-  const issue = client.issue(link.number);
-  requireData(issue.state === "OPEN", "issue-not-open");
-  const active = client.active(issue.number);
+function validateReferences(rows, repo, reason) {
   requireData(
-    active.length === 1 &&
-      active[0].number === number &&
-      active[0].state === "OPEN" &&
-      active[0].repository?.nameWithOwner === repo,
+    rows.every((row) => row.repository?.nameWithOwner === repo),
+    reason,
+  );
+  const ids = rows.map((row) => row.number);
+  requireData(
+    ids.every((id) => Number.isSafeInteger(id) && id > 0) &&
+      new Set(ids).size === ids.length,
+    "invalid-references",
+  );
+}
+
+function issueInput(client, repo, number, check = eligible) {
+  const links = client.linked(number);
+  validateReferences(links, repo, "foreign-issue");
+  check(links.length === 1, "expected-one-issue");
+  const link = links[0];
+  const issue = client.issue(link.number);
+  check(issue.state !== "CLOSED", "issue-not-open");
+  requireData(issue.state === "OPEN", "invalid-issue-state");
+  const active = client.active(issue.number);
+  validateReferences(active, repo, "foreign-pr");
+  requireData(
+    active.every((pr) => pr.state === "OPEN") &&
+      active.some((pr) => pr.number === number),
     "duplicate-or-inconsistent-pr",
   );
+  check(active.length === 1, "duplicate-or-inconsistent-pr");
   const { nodes, ownerType } = client.types();
   requireData(
     nodes.every(
@@ -98,8 +121,12 @@ export function validatePr(repo, number, { api, expectAgent = false } = {}) {
       return { ...context, ...blocked, reason: "not-pullfrog" };
     return { ...context, status: "not-applicable", autoMergeEligible: false };
   }
-  requireData(pr.state === "OPEN" && !pr.isDraft, "not-open-ready-pr");
-  requireData(pr.baseRefName === "main", "wrong-base");
+  requireData(
+    ["OPEN", "CLOSED", "MERGED"].includes(pr.state),
+    "invalid-pr-state",
+  );
+  eligible(pr.state === "OPEN" && !pr.isDraft, "not-open-ready-pr");
+  eligible(pr.baseRefName === "main", "wrong-base");
   requireData(pr.headRepository?.nameWithOwner === repo, "foreign-head");
   const input = issueInput(client, repo, number);
   const files = client.files(number, pr.changedFiles);
@@ -108,10 +135,19 @@ export function validatePr(repo, number, { api, expectAgent = false } = {}) {
     files,
     changedFiles: pr.changedFiles,
   });
+  if (
+    [
+      "invalid-size",
+      "invalid-type",
+      "multiple-types",
+      "conflicting-type",
+    ].includes(decision.reason)
+  )
+    throw new IneligiblePr(decision.reason);
   requireData(decision.valid, decision.reason);
   requireData(isDeepStrictEqual(pr, client.pull(number)), "pr-changed");
   requireData(
-    isDeepStrictEqual(input, issueInput(client, repo, number)),
+    isDeepStrictEqual(input, issueInput(client, repo, number, requireData)),
     "issue-context-changed",
   );
   return {

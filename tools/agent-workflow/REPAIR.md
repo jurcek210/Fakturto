@@ -78,7 +78,14 @@ odločitev. V polje pr lahko vpišeš eno številko. Urnik lahko zamuja.
   novega poskusa. Po prvem zastoju je potreben ročni pregled. Drugi poskus brez
   napredka ali s potrjenim neuspehom dobi needs-human ob naslednjem pregledu.
   Če podatki izvajanja niso več dostopni, branje odpove in zahteva skrbnika.
-  Napaka pri obdelavi paketa PR-jev lahko ustavi celoten cikel.
+- Potrjena neustreznost posameznega PR-ja (npr. nič ali več povezanih
+  issuejev, zaprt issue, napačna velikost ali podvojen implementacijski PR)
+  se v dnevniku izpiše kot `decision: blocked` z razlogom. Pregled nadaljuje
+  z naslednjim PR-jem. Blokirani PR ne dobi cilja ali signala za Pullfrog.
+  Uspešen preview pomeni, da je bil pregled izveden, ne da so vsi PR-ji ustrezni.
+  Napake API-ja, nepopolne strani, tuji repozitoriji, neskladje identitet,
+  sprememba povezave med branji in napake rezervacij povzročijo neuspeh.
+  Ob napaki se delni seznam ciljev ne objavi. Že zapisanih rezervacij ne brišemo.
 - Samo repair ima OIDC za [uradno akcijo](https://pullfrog.com/docs/custom-workflows).
   Prevzame kodo main, ne poganja testov PR-ja in ne prenaša njegovih artefaktov.
   Shell je izključen. Push restricted omeji vrsto vej, ne ene konkretne veje.
@@ -97,6 +104,39 @@ actionlint .github/workflows/agent-repair.yml
 $env:GITHUB_REPOSITORY = 'jurcek210/Fakturto'
 $env:PR = '27'
 node tools/agent-workflow/repair-cli.mjs preview
+$env:PR = ''
+node tools/agent-workflow/repair-cli.mjs preview
 ```
 
 Za simulacijo potrebuješ prijavljen gh z bralnim dostopom. Python testi uporabljajo PyYAML.
+
+## Načrt nadzorovanega preizkusa enega dejanskega popravka
+
+1. Po vključitvi popravka v main naj skrbnik preveri aktivno zaščito obeh
+   vzorcev Git oznak, pravice Actions in obstoj oznak Issues. Če zaščite ni,
+   ostani pri simulaciji. V Pullfrogu pusti neposredne popravke in združevanje
+   izključene. Dogovori se za testno okno brez drugih agentnih implementacij.
+2. Pripravi namenski Task velikosti small z enim merljivim kriterijem, npr.
+   oblikovanje sintetičnega zneska nič v samostojni funkciji za prikaz.
+   Pullfrog naj prek Mentions odpre en PR proti main s povezavo Closes
+   in testom Vitest. Uporabi samo neobčutljive poti in sintetične podatke.
+   PR naj ne bo osnutek. Ne spreminjaj PR #24 ali #27.
+3. Na testni veji po odobritvi pripravi eno nadzorovano odstopanje v novi
+   funkciji, ki ga zazna njen test. Testa in pragov ne spreminjaj. Počakaj na
+   zaključen CI, uspešen agent-policy ter neodvisni pullfrog-approval z
+   dokončno odločitvijo za isti SHA. Brez pregleda pričakuj waiting in se ustavi.
+4. Najprej izvedi dry-run za številko testnega PR-ja, nato še za vse.
+   Pričakuj samo en cilj reserve in nič preteklih poskusov. Globalno stikalo
+   omogoča tudi urnik. Pred vklopom izoliraj vse druge agentne PR-je z
+   agent:paused ob dovoljenju njihovih skrbnikov ali počakaj, da niso več
+   odprti. Če izolacija ni možna, preizkusa ne nadaljuj.
+5. Šele z ločeno odobritvijo začasno omogoči stikalo. Na main ročno izberi
+   številko testnega PR-ja in izklopi dry_run. Spremljaj tudi morebitno
+   izvajanje urnika. Ko Pullfrog začne prvi popravek, izklopi stikalo,
+   da naslednji cikel ne začne drugega. Ob nepričakovani aktivnosti takoj
+   prekliči izvajanja v Actions in Pullfrog.
+6. Preveri natanko eno rezervacijo in eno porabo za isto oznako, en zagon,
+   podpisan commit na prvotni veji, nespremenjen test, uspešen CI in nov
+   neodvisni pregled novega SHA. Ponovi samo dry-run in pričakuj en porabljen
+   poskus ter no-fix po uspehu. Shrani ID izvajanja, oba SHA in rezultate.
+   Potrdi izklop stikala. Testnega PR-ja ne združi in ne briši evidence.
