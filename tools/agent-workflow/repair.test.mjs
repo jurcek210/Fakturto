@@ -59,6 +59,13 @@ test("two automatic slots survive head changes and a pause between claim and lau
 const actor = { type: "Bot", login: "pullfrog[bot]", id: 226033991 };
 const source = {
   id: 123,
+  repository: { full_name: repo },
+  workflow_id: 462826624,
+  run_attempt: 1,
+  status: "completed",
+  created_at: "2026-12-26T15:26:59Z",
+  run_started_at: "2026-12-26T15:26:59Z",
+  updated_at: "2026-12-26T15:28:43Z",
   actor,
   triggering_actor: actor,
   event: "workflow_dispatch",
@@ -69,12 +76,31 @@ const source = {
 };
 const approval = {
   id: 999,
+  check_suite: { id: 444 },
+  pull_requests: [{ number: 27, head: { sha } }],
+  started_at: "2026-12-26T15:28:38Z",
+  completed_at: "2026-12-26T15:28:38Z",
   head_sha: sha,
   app: { id: 1768019 },
   name: "pullfrog-approval",
   status: "completed",
   conclusion: "success",
   details_url: "https://github.com/" + repo + "/actions/runs/123",
+};
+const task = {
+  ...approval,
+  id: 998,
+  name: "pullfrog",
+  started_at: "2026-12-26T15:26:58Z",
+  completed_at: "2026-12-26T15:28:37Z",
+};
+const submitted = {
+  id: 1234,
+  user: actor,
+  commit_id: sha,
+  state: "COMMENTED",
+  submitted_at: "2026-12-26T15:28:20Z",
+  pull_request_url: "https://api.github.com/repos/" + repo + "/pulls/27",
 };
 const policy = {
   pr: { author: { databaseId: actor.id }, headRefOid: sha },
@@ -104,8 +130,14 @@ function input() {
     number: 27,
     sha,
     policy,
-    checks: [approval, ...ci],
-    reviews: [human],
+    checks: [approval, task, ...ci],
+    suite: () => ({
+      id: 444,
+      app: { id: 1768019 },
+      head_sha: sha,
+      created_at: "2026-12-26T15:22:12Z",
+    }),
+    reviews: [human, submitted],
     threads: [],
     canWrite: () => true,
     run: (c) =>
@@ -132,7 +164,7 @@ test("approval requires independent review on exact PR, App and SHA", () => {
     { details_url: "https://example.org" },
   ])
     assert.notEqual(
-      evidence({ ...input(), checks: [{ ...approval, ...bad }] }),
+      evidence({ ...input(), checks: [{ ...approval, ...bad }, task] }),
       "approved",
     );
   for (const bad of [
@@ -166,10 +198,13 @@ test("outstanding requests and threads block approval, comments do not clear the
   assert.ok(
     !assessment({
       ...input(),
-      reviews: [request, { ...human, state: "COMMENTED" }],
+      reviews: [submitted, request, { ...human, state: "COMMENTED" }],
     }).reviewPassed,
   );
-  assert.ok(assessment({ ...input(), reviews: [request, human] }).reviewPassed);
+  assert.ok(
+    assessment({ ...input(), reviews: [request, human, submitted] })
+      .reviewPassed,
+  );
   assert.ok(!assessment({ ...input(), reviews: [] }).reviewPassed);
 });
 
@@ -414,4 +449,114 @@ test("parallel consumption publishes exactly one target", async () => {
     "422",
     "launch",
   ]);
+});
+
+function manualReview() {
+  const data = input();
+  data.run = (check) =>
+    check.name === "pullfrog-approval"
+      ? { ...source, display_title: "Respond to mention on #27 [62f0d]" }
+      : input().run(check);
+  data.checks[0] = { ...approval, conclusion: "failure" };
+  return data;
+}
+
+test("manual P1 is actionable only for repair, never for approval", () => {
+  const data = manualReview();
+  data.policy = { ...policy, requiresHuman: false };
+  const review = assessment(data);
+  assert.equal(review.ai, "negative");
+  assert.equal(review.reviewPassed, false);
+  assert.equal(decide({ ...snapshot, review }), "reserve");
+  assert.equal(
+    decide({ ...snapshot, review, ledger: [{ sha: other }, { sha: other }] }),
+    "escalate",
+  );
+  data.checks[0] = approval;
+  assert.equal(assessment(data).ai, "unverified");
+  assert.equal(assessment(data).reviewPassed, false);
+});
+
+test("manual negative and failed CI produce a single preview target without writing", () => {
+  const data = manualReview();
+  data.checks.find((c) => c.name === "test").conclusion = "failure";
+  data.threads = [{ isResolved: false }];
+  const review = assessment(data);
+  assert.deepEqual(review.failed, ["test"]);
+  const api = { snapshot: () => ({ ...snapshot, review }) };
+  const result = control(api, 27, { mode: "preview", enabled: true });
+  assert.equal(result.decision, "reserve");
+  assert.equal(result.attempts, 0);
+  assert.equal(result.review.reviewPassed, false);
+});
+
+test("reject mixed runs including a later repair on the same SHA, wrong App, suite or PR", () => {
+  for (const patch of [
+    { details_url: task.details_url + "4" },
+    { app: { id: 1 } },
+    { head_sha: other },
+    { check_suite: { id: 555 } },
+    { pull_requests: [{ number: 99, head: { sha } }] },
+    { status: "in_progress" },
+    { completed_at: "2026-12-26T15:26:57Z" },
+    { completed_at: "2026-12-26T15:28:45Z" },
+    { conclusion: "failure" },
+  ]) {
+    const data = manualReview();
+    data.checks[1] = { ...task, id: 1001, ...patch };
+    assert.equal(evidence(data), "unverified");
+  }
+  const data = input();
+  data.checks.push({ ...task, id: 997, details_url: task.details_url + "4" });
+  assert.equal(evidence(data), "unverified");
+});
+test("reject absent, ambiguous, stale or unrelated GitHub Reviews", () => {
+  for (const reviews of [
+    [],
+    [submitted, submitted],
+    ...[
+      { commit_id: other },
+      { user: { ...actor, id: 42 } },
+      { user: human.user },
+      { state: "DISMISSED" },
+      { pull_request_url: submitted.pull_request_url + "1" },
+      { submitted_at: "2026-12-26T15:26:57Z" },
+      { submitted_at: "2026-12-26T15:29:00Z" },
+      { submitted_at: null },
+    ].map((change) => [{ ...submitted, ...change }]),
+  ]) {
+    assert.equal(evidence({ ...manualReview(), reviews }), "unverified");
+  }
+});
+test("reject self-review, a commit created during the run, or a foreign workflow", () => {
+  const data = input();
+  for (const patch of [
+    { workflow_id: 1 },
+    { repository: { full_name: "other/project" } },
+    { run_attempt: 2 },
+    { display_title: "Respond to mention on #30 [ab1]" },
+  ]) {
+    assert.equal(
+      evidence({ ...data, run: () => ({ ...source, ...patch }) }),
+      "unverified",
+    );
+  }
+  assert.equal(
+    evidence({
+      ...data,
+      suite: () => ({ ...data.suite(), created_at: submitted.submitted_at }),
+    }),
+    "unverified",
+  );
+  assert.equal(
+    evidence({ ...data, ledger: [{ runId: source.id }] }),
+    "unverified",
+  );
+  assert.equal(
+    evidence({
+      ...data,
+      run: () => ({ ...source, display_title: "Review #27 [123ab]" }),
+    }),
+    "approved",
+  );
 });

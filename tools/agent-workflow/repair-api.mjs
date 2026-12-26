@@ -129,7 +129,7 @@ export function claim(api, n, slot, sha, runId, issue) {
 }
 
 function readChecks(api, sha) {
-  const batches = api.pages("commits/" + sha + "/check-runs?filter=latest");
+  const batches = api.pages("commits/" + sha + "/check-runs?filter=all");
   const checks = batches.flatMap((b) => b.check_runs);
   requireData(
     batches.every((b) => b.total_count === checks.length),
@@ -179,6 +179,8 @@ export function client(repo, trustedSha) {
       repo,
       number,
       sha,
+      ledger,
+      suite: (id) => api.get("check-suites/" + id),
       checks: readChecks(api, sha),
       run: runReader(api, repo),
       reviews: api.pages("pulls/" + number + "/reviews").flat(),
