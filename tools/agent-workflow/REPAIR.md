@@ -38,13 +38,22 @@ odločitev. V polje pr lahko vpišeš eno številko. Urnik lahko zamuja.
 
 ## Odločitev
 
-- review.mjs preveri App ID 1768019, head SHA in neposredno povezavo preverjanja
-  pullfrog-approval do uspešnega workflow_dispatch na main v pullfrog.yml.
-  Actor in triggering_actor morata biti pullfrog[bot] (226033991). Naslov izvajanja
-  mora ustrezati opaženemu Review #N ali Review new commits on #N z identifikatorjem.
-  To loči vlogo od omembe, implementacije in krmilnika. Oblika naslova ni stabilna
-  pogodba API. Sprememba pomeni čakanje. Ista aplikacija ne dokazuje ločene
-  fizične identitete ali drugega modela. Sam komentar ali uspešen pullfrog ne zadošča.
+- `review.mjs` poveže najnovejša preverjanja `pullfrog` in `pullfrog-approval`
+  aplikacije 1768019 z istim PR-jem, aktualnim SHA, skupino preverjanj in istim
+  izvajanjem. Skupina mora obstajati že pred začetkom preverjanja. Prekrivajoča
+  se izvajanja so dvoumna. Zahtevan je uspešen prvi poskus `workflow_dispatch`
+  na main v `pullfrog.yml` (ID 462826624) v tem repozitoriju. Izvajanje ne sme
+  pripadati evidenci popravkov. Actor, triggering_actor in avtor pregleda
+  morajo biti `pullfrog[bot]` (226033991).
+- V časovnem oknu izvajanja mora obstajati natanko en ustrezen GitHub Review
+  za isti PR in commit. Ne uporabljamo vsebine komentarja ali dnevnika.
+  Samodejna naslova `Review #N` in `Review new commits on #N` z identifikatorjem
+  dopuščata pozitivno ali negativno odločitev. Pri `Respond to mention on #N`
+  je ob vseh dokazih dopustna samo negativna odločitev za popravek.
+  Uspešen approval pri omembi ostane `unverified`. Omemba nikoli ne omogoči
+  `reviewPassed` ali združitve. Povezava je ocena na podlagi podatkov GitHuba,
+  saj Review nima lastnega run ID-ja in ne dokazuje odsotnosti pravic pisanja.
+  Če ni ustreznega pregleda, tudi prenesena odobritev prejšnjega SHA ne zadošča.
 - Zadnja odločilna človeška odobritev mora biti za aktualni commit, od drugega
   uporabnika s pravico pisanja. Nov SHA, umik, nerešene niti ali zahteva po
   spremembah preprečijo ustrezno potrditev. Nad 100 niti pregled varno odpove.
