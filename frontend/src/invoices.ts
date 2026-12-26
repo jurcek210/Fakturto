@@ -51,6 +51,7 @@ export function formatDate(iso: string | null) {
 // "1240.5" → "1.240,50 €" (formatted from the string, never through a float)
 export function formatAmount(amount: string | number | null, currency = "EUR") {
   if (amount === null) return "–";
+  if (amount === 0) return "0,00 €";
   const [whole, fraction = ""] = String(amount).split(".");
   const withDots = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
   return `${withDots},${fraction.padEnd(2, "0")} ${currency === "EUR" ? "€" : currency}`;
