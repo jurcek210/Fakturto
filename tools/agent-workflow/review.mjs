@@ -5,17 +5,29 @@ export const bot = (user) =>
   user.login === "pullfrog[bot]" &&
   user.type === "Bot";
 
-export function independent(run, number) {
+const appId = 1768019;
+
+function trusted(run, { repo, ledger = [] }) {
+  return (
+    Number.isSafeInteger(run.id) &&
+    run.id > 0 &&
+    run.repository?.full_name === repo &&
+    run.workflow_id === 462826624 &&
+    run.run_attempt === 1 &&
+    run.status === "completed" &&
+    !ledger.some((entry) => entry.runId === run.id) &&
+    validWorkflow(run)
+  );
+}
+
+function validWorkflow(run) {
   return (
     bot(run.actor) &&
     bot(run.triggering_actor) &&
     run.path === ".github/workflows/pullfrog.yml" &&
     run.event === "workflow_dispatch" &&
     run.head_branch === "main" &&
-    run.conclusion === "success" &&
-    new RegExp(
-      "^Review(?: new commits on)? #" + number + " \\[[a-z0-9]+\\]$",
-    ).test(run.display_title)
+    run.conclusion === "success"
   );
 }
 
@@ -26,19 +38,108 @@ function latest(checks, name, app, sha) {
   return rows.sort((a, b) => b.id - a.id)[0];
 }
 
-export function evidence({ repo, number, sha, checks, run }) {
-  const check = latest(checks, "pullfrog-approval", 1768019, sha);
-  if (!check || check.status !== "completed") return "missing";
-  const source = run(check);
+function linked(check, { repo, number, sha }, source) {
+  return (
+    Number.isSafeInteger(check.id) &&
+    check.id > 0 &&
+    check.status === "completed" &&
+    Date.parse(check.started_at) <= Date.parse(check.completed_at) &&
+    Date.parse(check.completed_at) <= Date.parse(source.updated_at) &&
+    check.details_url ===
+      "https://github.com/" + repo + "/actions/runs/" + source.id &&
+    check.pull_requests?.some(
+      (pr) => pr.number === number && pr.head?.sha === sha,
+    )
+  );
+}
+
+function validSuite(input, task, approval) {
+  const id = task.check_suite?.id;
+  if (!Number.isSafeInteger(id) || id <= 0 || approval.check_suite?.id !== id)
+    return false;
+  const suite = input.suite(id);
+  // GitHub, not the commit author, timestamps the suite for this head.
+  return (
+    suite.id === id &&
+    suite.app?.id === appId &&
+    suite.head_sha === input.sha &&
+    Date.parse(suite.created_at) < Date.parse(task.started_at)
+  );
+}
+
+function overlapping({ checks, sha }, task) {
+  return checks.some(
+    (c) =>
+      c.name === "pullfrog" &&
+      c.app?.id === appId &&
+      c.head_sha === sha &&
+      c.id !== task.id &&
+      !(Date.parse(c.completed_at) < Date.parse(task.started_at)),
+  );
+}
+
+function validReview({ reviews, repo, number, sha }, source, task, approval) {
+  const start = Date.parse(source.run_started_at);
+  const end = Date.parse(source.updated_at);
+  const matches = reviews.filter(
+    (r) =>
+      bot(r.user) &&
+      r.commit_id === sha &&
+      Date.parse(r.submitted_at) >= start &&
+      Date.parse(r.submitted_at) <= end,
+  );
+  if (matches.length !== 1) return false;
+  const [r] = matches;
+  const issued = Date.parse(r.submitted_at);
+  return (
+    Number.isSafeInteger(r.id) &&
+    r.id > 0 &&
+    r.pull_request_url ===
+      "https://api.github.com/repos/" + repo + "/pulls/" + number &&
+    ["COMMENTED", "APPROVED", "CHANGES_REQUESTED"].includes(r.state) &&
+    !(r.state === "APPROVED" && approval.conclusion === "failure") &&
+    !(r.state === "CHANGES_REQUESTED" && approval.conclusion === "success") &&
+    Date.parse(task.started_at) <= issued &&
+    issued <= Date.parse(task.completed_at) &&
+    issued <= Date.parse(approval.completed_at)
+  );
+}
+
+function verdict(source, number, conclusion) {
+  const automatic = new RegExp(
+    "^Review(?: new commits on)? #" + number + " \\[[a-z0-9]+\\]$",
+  );
+  const mention = new RegExp(
+    "^Respond to mention on #" + number + " \\[[a-z0-9]+\\]$",
+  );
+  if (automatic.test(source.display_title)) {
+    if (conclusion === "success") return "approved";
+    if (conclusion === "failure") return "negative";
+  }
+  // A mention may supply a repair signal but never grant approval.
+  if (mention.test(source.display_title) && conclusion === "failure")
+    return "negative";
+  return "unverified";
+}
+
+export function evidence(input) {
+  const { checks, sha, number } = input;
+  const approval = latest(checks, "pullfrog-approval", appId, sha);
+  if (approval?.status !== "completed") return "missing";
+  const task = latest(checks, "pullfrog", appId, sha);
+  if (task?.conclusion !== "success" || task.id === approval.id)
+    return "unverified";
+  const source = input.run(approval);
   if (
-    check.details_url !==
-      "https://github.com/" + repo + "/actions/runs/" + source.id ||
-    !independent(source, number)
+    !trusted(source, input) ||
+    !linked(task, input, source) ||
+    !linked(approval, input, source) ||
+    overlapping(input, task) ||
+    !validSuite(input, task, approval) ||
+    !validReview(input, source, task, approval)
   )
     return "unverified";
-  return (
-    { failure: "negative", success: "approved" }[check.conclusion] ?? "unknown"
-  );
+  return verdict(source, number, approval.conclusion);
 }
 
 export function humanReviews(reviews, sha, author, canWrite) {
@@ -112,7 +213,7 @@ export function ciEvidence({ sha, checks, run, number }) {
 
 export function assessment(input) {
   const { policy, threads } = input;
-  const task = latest(input.checks, "pullfrog", 1768019, input.sha);
+  const task = latest(input.checks, "pullfrog", appId, input.sha);
   const active = Boolean(task && task.status !== "completed");
   const ai = evidence(input);
   const human = humanReviews(
