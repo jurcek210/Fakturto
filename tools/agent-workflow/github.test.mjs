@@ -1,3 +1,4 @@
+import { processBatch } from "./repair.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { github } from "./github.mjs";
@@ -233,4 +234,125 @@ test("all file pages including original path of last rename", () => {
 test("invalid inputs rejected before transport", () => {
   assert.throws(() => github(repo, {}).pull(-1), /invalid-number/);
   assert.throws(() => github(repo, {}).files(42, 3001), /invalid-file-count/);
+});
+
+const preview = { mode: "preview", enabled: true };
+function batchClient(blocked) {
+  return {
+    snapshot(number) {
+      const policy = number === 24 ? blocked.run() : fixture().run();
+      return {
+        policy,
+        sha: policy.pr.headRefOid,
+        review: { failed: ["lint"], ai: "approved" },
+        ledger: [],
+      };
+    },
+  };
+}
+
+test("unlinked PR #24 cannot enter the repair batch or hide the next valid PR", () => {
+  const blocked = fixture();
+  blocked.pages.closingIssuesReferences = page([]);
+  const api = batchClient(blocked);
+  const reports = [];
+  const result = processBatch(
+    api,
+    [{ number: 24 }, { number: 42 }],
+    preview,
+    (r) => reports.push(r),
+  );
+  assert.deepEqual(reports[0], {
+    number: 24,
+    decision: "blocked",
+    reason: "expected-one-issue",
+  });
+  assert.equal(reports[1].decision, "reserve");
+  assert.deepEqual(
+    result.next.map((t) => t.number),
+    [42],
+  );
+  assert.deepEqual(result.signals, []);
+});
+
+test("ineligible PRs produce neither dispatch signals nor targets at any stage", () => {
+  for (const change of [
+    (f) => {
+      f.pages.closingIssuesReferences = page([]);
+    },
+    (f) => {
+      f.issue.state = "CLOSED";
+    },
+    (f) => {
+      f.pages.issueLabels = page([]);
+    },
+  ]) {
+    const blocked = fixture();
+    change(blocked);
+    for (const mode of ["preview", "reserve", "launch", "verify"]) {
+      const target = {
+        number: 24,
+        sha: blocked.pr.headRefOid,
+        issue: 11,
+        slot: 1,
+      };
+      const result = processBatch(
+        batchClient(blocked),
+        [target],
+        { mode, enabled: true, runId: 123 },
+        (r) => assert.equal(r.decision, "blocked"),
+      );
+      assert.deepEqual(result, { next: [], signals: [] });
+    }
+  }
+});
+
+test("API, identity, cross-repository and incomplete data errors abort the batch", () => {
+  for (const change of [
+    (f) => {
+      f.pages.closingIssuesReferences = page([], 1);
+    },
+    (f) => {
+      f.pr.author.databaseId = 1;
+    },
+    (f) => {
+      f.pr.headRepository = { nameWithOwner: "other/project" };
+    },
+    (f) => {
+      delete f.issue.state;
+    },
+    (f) => {
+      f.api.query = () => ({ errors: [{}] });
+    },
+    (f) => {
+      f.api.query = () => {
+        throw new Error("expected-one-issue");
+      };
+    },
+  ]) {
+    const bad = fixture();
+    change(bad);
+    assert.throws(() =>
+      processBatch(
+        batchClient(bad),
+        [{ number: 42 }, { number: 24 }],
+        preview,
+        () => {},
+      ),
+    );
+  }
+});
+
+test("a disappearing link during revalidation remains fatal", () => {
+  const changed = fixture();
+  const files = changed.api.files;
+  changed.api.files = () => {
+    changed.pages.closingIssuesReferences = page([]);
+    return files();
+  };
+  assert.throws(
+    () =>
+      processBatch(batchClient(changed), [{ number: 24 }], preview, () => {}),
+    /expected-one-issue/,
+  );
 });
