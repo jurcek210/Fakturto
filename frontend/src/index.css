@@ -7,6 +7,148 @@ body {
   padding: 16px;
 }
 
+.invoice-list-heading,
+.invoice-list-filters,
+.invoice-list-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.invoice-list-heading {
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.invoice-list-heading h1 {
+  margin: 0;
+}
+
+.invoice-list-filters {
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.invoice-list-filters button,
+.invoice-list-pagination button,
+.invoice-list-empty button {
+  padding: 8px 12px;
+  border: 1px solid #b8c2ce;
+  border-radius: 6px;
+  background: #fff;
+  color: #273548;
+  font: inherit;
+}
+
+.invoice-list-filters button[aria-pressed="true"] {
+  background: #24476a;
+  border-color: #24476a;
+  color: #fff;
+}
+
+.invoice-list-pagination button:disabled {
+  opacity: 0.5;
+}
+
+.invoice-list-pagination {
+  margin-top: 16px;
+}
+
+.invoice-list-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid #d6dee7;
+  border-radius: 8px;
+}
+
+.invoice-list-table {
+  width: 100%;
+  min-width: 44rem;
+  border-collapse: collapse;
+  color: #243247;
+}
+
+.invoice-list-table th,
+.invoice-list-table td {
+  padding: 12px 16px;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.invoice-list-table th {
+  background: #eef2f6;
+  color: #36475c;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.invoice-list-table tbody tr + tr {
+  border-top: 1px solid #d6dee7;
+}
+
+.invoice-list-table tbody tr:nth-child(even) {
+  background: #f8fafc;
+}
+
+.invoice-list-table .invoice-amount,
+.invoice-list-table .invoice-date {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.invoice-list-table .invoice-amount {
+  text-align: right;
+}
+
+.invoice-status {
+  display: inline-block;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  background: #e4eefb;
+  color: #24476a;
+}
+
+.invoice-status[data-status="READY_FOR_PAYMENT"] {
+  background: #fff0cc;
+  color: #704800;
+}
+
+.invoice-status[data-status="PAID"],
+.invoice-status[data-status="ARCHIVED"] {
+  background: #dcefe2;
+  color: #215c39;
+}
+
+.invoice-status[data-status="RETURNED"],
+.invoice-status[data-status="REJECTED"] {
+  background: #fbe5e5;
+  color: #922f36;
+}
+
+.invoice-status-reason {
+  margin-top: 6px;
+  font-size: 0.875rem;
+  max-width: 32ch;
+}
+
+.invoice-list-empty {
+  padding: 32px 16px;
+  text-align: center;
+  background: #f8fafc;
+  border: 1px dashed #b8c2ce;
+  border-radius: 8px;
+  color: #36475c;
+}
+
+.invoice-list-empty p {
+  margin: 0 0 8px;
+  font-weight: 600;
+}
+
 .invoice-image-preview {
   overflow: auto;
   height: 75vh;
