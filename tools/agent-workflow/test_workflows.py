@@ -20,13 +20,14 @@ CORE = {"lint", "build", "test"}
 EXTRA = {"e2e", "megalinter", "agent-policy-tests"}
 
 
-def enabled(condition, event, ref):
+def enabled(condition, event, ref, matching_sha=True):
     if condition is None:
         return True
     if condition == "github.event_name == 'pull_request' || github.event_name == 'merge_group'":
         return event in {"pull_request", "merge_group"}
-    if condition == "github.event_name == 'push' && github.ref == 'refs/heads/main'":
-        return event == "push" and ref == "refs/heads/main"
+    if condition == ("github.ref == 'refs/heads/main' && "
+                     "(github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.merged_sha == github.sha))"):
+        return ref == "refs/heads/main" and (event == "push" or (event == "workflow_dispatch" and matching_sha))
     raise AssertionError(condition)
 
 
@@ -53,6 +54,13 @@ class Workflows(unittest.TestCase):
         self.assertEqual(CI["on"]["push"]["branches"], ["main"])
         self.matrix("push", "refs/heads/main", CORE | DEPLOY)
         self.matrix("push", "refs/heads/gh-readonly-queue/main/pr-42", CORE)
+
+    def test_deploy_merged_main_only(self):
+        self.assertEqual(CI["on"]["workflow_dispatch"]["inputs"]["merged_sha"]["required"], "true")
+        self.matrix("workflow_dispatch", "refs/heads/main", CORE | DEPLOY)
+        self.matrix("workflow_dispatch", "refs/heads/feature", CORE)
+        for job in DEPLOY:
+            self.assertFalse(enabled(CI["jobs"][job]["if"], "workflow_dispatch", "refs/heads/main", False))
 
     def test_quality_refs(self):
         steps = CI["jobs"]["megalinter"]["steps"]
@@ -101,6 +109,12 @@ class RepairWorkflow(unittest.TestCase):
                 "ref": "${{ github.sha }}", "persist-credentials": "false"})
             self.assertNotIn("secrets.", str(job))
         self.assertEqual(set(jobs["preview"]["permissions"].values()), {"read"})
+        merge = jobs["merge"]
+        self.assertEqual(merge["needs"], "preview")
+        self.assertIn("needs.preview.outputs.targets == '[]'", merge["if"])
+        self.assertIn("merge-cli.mjs merge", merge["steps"][-2]["run"])
+        self.assertIn("gh workflow run ci-cd.yml --ref main", merge["steps"][-1]["run"])
+        self.assertEqual(merge["steps"][-1]["env"]["MERGED_SHA"], "${{ steps.submit.outputs.merged_sha }}")
         self.assertNotIn("id-token", jobs["reserve"]["permissions"])
         self.assertEqual(jobs["repair"]["permissions"]["contents"], "read")
 
@@ -122,7 +136,7 @@ class RepairWorkflow(unittest.TestCase):
     def test_no_live_reruns_or_dry_run_writes(self):
         config = load("agent-repair.yml")
         self.assertEqual(config["on"]["workflow_dispatch"]["inputs"]["dry_run"]["default"], "true")
-        for name in ("reserve", "repair"):
+        for name in ("reserve", "repair", "merge"):
             condition = config["jobs"][name]["if"]
             for guard in ("!inputs.dry_run", "github.run_attempt == 1", "AGENT_AUTOMATION_ENABLED"):
                 self.assertIn(guard, condition)

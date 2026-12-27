@@ -1,6 +1,6 @@
 import { appendFileSync } from "node:fs";
 import { client } from "./repair-api.mjs";
-import { processBatch } from "./repair.mjs";
+import { previewTargets, processBatch } from "./repair.mjs";
 import { requireData } from "./github.mjs";
 
 const env = process.env;
@@ -19,18 +19,14 @@ if (live)
     "live-disabled",
   );
 
-function targets() {
-  if (live) return JSON.parse(env.TARGETS);
-  if (env.PR) return [{ number: Number(env.PR) }];
-  return api.open().map((number) => ({ number }));
-}
+const report = (result) => console.log(JSON.stringify(result));
 
 try {
   const { next, signals } = processBatch(
     api,
-    targets(),
+    live ? JSON.parse(env.TARGETS) : previewTargets(api, env.PR, report),
     { mode, runId: Number(env.GITHUB_RUN_ID), enabled: true },
-    (result) => console.log(JSON.stringify(result)),
+    report,
   );
   if (env.GITHUB_OUTPUT) {
     if (signals.length)

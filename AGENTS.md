@@ -157,7 +157,12 @@ Ta razdelek dopolnjuje razdelke 5–9. Ne daje dovoljenja za spreminjanje zašč
 - **Feature obeh velikosti.** Pred implementacijo pripravi `docs/specs/<številka>-<ime>/spec.md`, `plan.md` in `tasks.md` po vzoru obstoječih specifikacij. Pri majhni funkcionalnosti jedrnato opiši obseg, kriterije sprejema, korake in teste. Pri veliki dodaj odvisnosti, vpliv na arhitekturo in ADR-je, tveganja ter strategijo integracijskih in robnih preizkusov.
 - Implementator izvede lastne teste in pregleda diff. Neodvisni pregled in potrditev zadnjega SHA opravi ločena vloga v drugem izvajanju. Implementator ne sme sam izdati te odobritve.
 - Po začetni implementaciji sta na PR dovoljena skupaj največ dva samodejna poskusa popravljanja za CI in pregled kode. Nov commit ali ponovitev izvajanja števca ne ponastavi. Ob izčrpanju dodaj `needs-human` in ustavi samodejne popravke. Oznaka `agent:paused` ustavi avtomatizacijo tudi ob uspešnih preverjanjih.
-- Človeška odobritev zadnjega SHA je obvezna za Feature, `size:large`, `needs-human` in občutljive spremembe. Samo majhen Bug ali Task brez teh omejitev je lahko kandidat za samodejno združitev po uspešnih zahtevanih preverjanjih in neodvisnem pregledu. Klasifikacija sama ne dovoljuje združitve.
+
+### Pravila združevanja
+
+- **Samodejna združitev.** Krmilnik lahko združi samo Pullfrog PR za Bug ali Task z oznako `size:small` po uspešnem CI in uspešnem neodvisnem pregledu zadnjega SHA. Če ima PR ali povezani issue oznako `needs-human` ali `sensitive`, se PR nikoli ne združi samodejno. Enako velja za spremembe občutljivih poti.
+- **Ročna združitev.** Za Feature, `size:large`, občutljive spremembe in katero koli od oznak `needs-human` ali `sensitive` je obvezna človeška odobritev zadnjega SHA. Vzdrževalec mora pred združitvijo preveriti trenutno klasifikacijo in veljavnost zahtevane odobritve.
+- **Obseg zaščite.** GitHub ob vključeni zahtevi za pregled lastnikov kode uveljavlja odobritev glede na poti v [CODEOWNERS](.github/CODEOWNERS). Oznaka sama te zahteve na GitHubu ne sproži. To omejitev v fakultetnem demonstracijskem projektu zavestno sprejemamo.
 
 ### Dokaz načrtovanja
 

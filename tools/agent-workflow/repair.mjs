@@ -125,6 +125,18 @@ export function control(client, number, request) {
   };
 }
 
+export function previewTargets(api, pr, report) {
+  if (!pr) return api.open().map((number) => ({ number }));
+  const number = Number(pr);
+  requireData(Number.isSafeInteger(number) && number > 0, "invalid-pr");
+  const selected = api.pulls().find((pull) => pull.number === number);
+  if (selected?.user.type === "User") {
+    report({ number, decision: "human-pr" });
+    return [];
+  }
+  return [{ number }];
+}
+
 function processTarget(api, target, request) {
   const { number, sha, slot, issue } = target;
   requireData(Number.isSafeInteger(number) && number > 0, "invalid-pr");

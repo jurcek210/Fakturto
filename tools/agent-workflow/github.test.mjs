@@ -1,4 +1,4 @@
-import { processBatch } from "./repair.mjs";
+import { previewTargets, processBatch } from "./repair.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { github } from "./github.mjs";
@@ -237,6 +237,27 @@ test("invalid inputs rejected before transport", () => {
 });
 
 const preview = { mode: "preview", enabled: true };
+test("explicit dry-run for human PR #34 reports human-pr without repair targets", () => {
+  const api = { pulls: () => [{ number: 34, user: { type: "User" } }] };
+  const reports = [];
+  const report = (row) => reports.push(row);
+  const targets = previewTargets(api, "34", report);
+  assert.deepEqual(processBatch(api, targets, preview, report), {
+    next: [],
+    signals: [],
+  });
+  assert.deepEqual(reports, [{ number: 34, decision: "human-pr" }]);
+});
+
+test("targeted preview propagates unexpected API failures", () => {
+  const api = {
+    pulls() {
+      throw new Error("github-request-failed");
+    },
+  };
+  assert.throws(() => previewTargets(api, "34", assert.fail), /github-request-failed/);
+});
+
 function batchClient(blocked) {
   return {
     snapshot(number) {
