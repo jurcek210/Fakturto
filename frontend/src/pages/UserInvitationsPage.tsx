@@ -1,3 +1,4 @@
+import ListState from "../components/ListState";
 import DataTable from "../components/DataTable";
 import Pagination from "../components/Pagination";
 import { useRef, useState, type FormEvent } from "react";
@@ -22,11 +23,131 @@ const dateFormat = new Intl.DateTimeFormat("sl-SI", {
   timeStyle: "short",
 });
 
+function CompanyPicker({
+  companies,
+  toggleCompany,
+  error,
+}: {
+  companies: Company[];
+  toggleCompany: (company: Company) => void;
+  error?: string;
+}) {
+  const [search, setSearch] = useState("");
+  const [companyPage, setCompanyPage] = useState(1);
+  const companyParams = new URLSearchParams({
+    search,
+    page: String(companyPage),
+    includeInactive: "false",
+  });
+  const companyResult = useList<Company>(`/api/clients?${companyParams}`);
+
+  return (
+    <fieldset
+      aria-describedby={error ? "invite-companies-error" : undefined}
+    >
+      <legend>Aktivna podjetja</legend>
+      <FormField
+        id="invite-company-search"
+        label="Išči po nazivu ali davčni številki"
+        type="search"
+        value={search}
+        onChange={(event) => {
+          setSearch(event.target.value);
+          setCompanyPage(1);
+        }}
+      />
+      <ListState
+        result={companyResult}
+        loading="Nalaganje podjetij …"
+        error="Podjetij ni bilo mogoče naložiti."
+        empty="Ni zadetkov."
+      />
+      {companyResult?.data?.items.map((company) => (
+        <label key={company.id} className="check">
+          <input
+            type="checkbox"
+            checked={companies.some(({ id }) => id === company.id)}
+            onChange={() => toggleCompany(company)}
+          />{" "}
+          {company.name} ({company.taxNumber})
+        </label>
+      ))}
+      <Pagination
+        page={companyPage}
+        totalPages={companyResult?.data?.totalPages ?? 0}
+        onPage={setCompanyPage}
+      />
+      {companies.length > 0 && (
+        <ul aria-label="Izbrana podjetja">
+          {companies.map((company) => (
+            <li key={company.id}>
+              {company.name} ({company.taxNumber}){" "}
+              <button
+                type="button"
+                onClick={() => toggleCompany(company)}
+                aria-label={`Odstrani ${company.name} (${company.taxNumber})`}
+              >
+                Odstrani
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && (
+        <p id="invite-companies-error" className="error">
+          {error}
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+function PendingInvitations({
+  items,
+  busy,
+  onReissue,
+}: {
+  items: PendingInvitation[];
+  busy: boolean;
+  onReissue: (userId: string) => void;
+}) {
+  if (!items.length) return null;
+  return (
+    <DataTable
+      items={items}
+      rowKey={(item) => item.userId}
+      columns={[
+        { label: "Ime in priimek", render: (item) => item.fullName },
+        { label: "E-pošta", render: (item) => item.email },
+        {
+          label: "Iztek",
+          render: (item) => (
+            <time dateTime={item.expiresAt}>
+              {dateFormat.format(new Date(item.expiresAt))}
+            </time>
+          ),
+        },
+        {
+          label: "Dejanje",
+          render: (item) => (
+            <button
+              type="button"
+              disabled={busy}
+              aria-label={`Ponovno izdaj povabilo za ${item.email}`}
+              onClick={() => onReissue(item.userId)}
+            >
+              Ponovno izdaj
+            </button>
+          ),
+        },
+      ]}
+    />
+  );
+}
+
 export default function UserInvitationsPage() {
   const [form, setForm] = useState(emptyForm);
   const [companies, setCompanies] = useState<Company[]>([]);
-  const [search, setSearch] = useState("");
-  const [companyPage, setCompanyPage] = useState(1);
   const [invitationPage, setInvitationPage] = useState(1);
   const [reload, setReload] = useState(0);
   const [errors, setErrors] = useState<
@@ -39,12 +160,6 @@ export default function UserInvitationsPage() {
   const [copyStatus, setCopyStatus] = useState("");
   const linkInput = useRef<HTMLInputElement>(null);
 
-  const companyParams = new URLSearchParams({
-    search,
-    page: String(companyPage),
-    includeInactive: "false",
-  });
-  const companyResult = useList<Company>(`/api/clients?${companyParams}`);
   const invitations = useList<PendingInvitation>(
     `${invitationsPath}?page=${invitationPage}`,
     reload,
@@ -58,23 +173,60 @@ export default function UserInvitationsPage() {
     );
   }
 
+  function validateForm() {
+    const validation: typeof errors = validateInvitationIdentity(form);
+    if (companies.length === 0)
+      validation.clientIds = "Izberite vsaj eno aktivno podjetje";
+    if (companies.length > 500)
+      validation.clientIds = "Izberete lahko največ 500 podjetij";
+    setErrors(validation);
+    if (!Object.keys(validation).length) return true;
+    setIssueError("Preverite označena polja.");
+    return false;
+  }
+
+  function handleInvitationError(
+    status: number,
+    body: {
+      error?: unknown;
+      details?: { fullName?: unknown; email?: unknown; clientIds?: unknown };
+    },
+    userId?: string,
+  ) {
+    const setMessage = userId ? setReissueError : setIssueError;
+    if (userId && (status === 404 || status === 409)) {
+      setReload((current) => current + 1);
+    }
+    if (!userId && status === 409) {
+      setErrors({ email: "Uporabnik s tem e-poštnim naslovom že obstaja" });
+      setMessage("Preverite označeno polje.");
+    } else if (!userId && status === 400 && body.details) {
+      setErrors({
+        ...(Boolean(body.details.fullName) && {
+          firstName: "Preverite ime in priimek",
+        }),
+        ...(Boolean(body.details.email) && {
+          email: "Vnesite veljaven e-poštni naslov",
+        }),
+        ...(Boolean(body.details.clientIds) && {
+          clientIds: "Preverite izbrana aktivna podjetja",
+        }),
+      });
+      setMessage("Preverite označena polja.");
+    } else {
+      setMessage(
+        status < 500 && typeof body.error === "string"
+          ? body.error
+          : "Povabila ni bilo mogoče izdati. Poskusite znova.",
+      );
+    }
+  }
+
   async function submitInvitation(userId?: string) {
     if (busy) return;
     const setMessage = userId ? setReissueError : setIssueError;
     setMessage("");
-    if (!userId) {
-      const validation: typeof errors = validateInvitationIdentity(form);
-      if (companies.length === 0)
-        validation.clientIds = "Izberite vsaj eno aktivno podjetje";
-      if (companies.length > 500)
-        validation.clientIds = "Izberete lahko največ 500 podjetij";
-      setErrors(validation);
-      if (Object.keys(validation).length) {
-        setMessage("Preverite označena polja.");
-        return;
-      }
-    }
-
+    if (!userId && !validateForm()) return;
     setBusy(true);
     setRegistrationLink("");
     setCopyStatus("");
@@ -93,32 +245,7 @@ export default function UserInvitationsPage() {
           });
       const body = await response.json();
       if (!response.ok) {
-        if (userId && (response.status === 404 || response.status === 409)) {
-          setReload((current) => current + 1);
-        }
-        if (!userId && response.status === 409) {
-          setErrors({ email: "Uporabnik s tem e-poštnim naslovom že obstaja" });
-          setMessage("Preverite označeno polje.");
-        } else if (!userId && response.status === 400 && body.details) {
-          setErrors({
-            ...(body.details.fullName && {
-              firstName: "Preverite ime in priimek",
-            }),
-            ...(body.details.email && {
-              email: "Vnesite veljaven e-poštni naslov",
-            }),
-            ...(body.details.clientIds && {
-              clientIds: "Preverite izbrana aktivna podjetja",
-            }),
-          });
-          setMessage("Preverite označena polja.");
-        } else {
-          setMessage(
-            response.status < 500 && typeof body.error === "string"
-              ? body.error
-              : "Povabila ni bilo mogoče izdati. Poskusite znova.",
-          );
-        }
+        handleInvitationError(response.status, body, userId);
         return;
       }
       if (!/^\/register#token=[A-Za-z0-9_-]{43}$/.test(body.registrationPath)) {
@@ -200,70 +327,11 @@ export default function UserInvitationsPage() {
               setForm({ ...form, email: event.target.value })
             }
           />
-          <fieldset
-            aria-describedby={
-              errors.clientIds ? "invite-companies-error" : undefined
-            }
-          >
-            <legend>Aktivna podjetja</legend>
-            <FormField
-              id="invite-company-search"
-              label="Išči po nazivu ali davčni številki"
-              type="search"
-              value={search}
-              onChange={(event) => {
-                setSearch(event.target.value);
-                setCompanyPage(1);
-              }}
-            />
-            {!companyResult && (
-              <p role="status" className="loading">
-                Nalaganje podjetij …
-              </p>
-            )}
-            {companyResult?.failed && (
-              <p role="alert">Podjetij ni bilo mogoče naložiti.</p>
-            )}
-            {companyResult?.data?.items.length === 0 && (
-              <p className="empty">Ni zadetkov.</p>
-            )}
-            {companyResult?.data?.items.map((company) => (
-              <label key={company.id} className="check">
-                <input
-                  type="checkbox"
-                  checked={companies.some(({ id }) => id === company.id)}
-                  onChange={() => toggleCompany(company)}
-                />{" "}
-                {company.name} ({company.taxNumber})
-              </label>
-            ))}
-            <Pagination
-              page={companyPage}
-              totalPages={companyResult?.data?.totalPages ?? 0}
-              onPage={setCompanyPage}
-            />
-            {companies.length > 0 && (
-              <ul aria-label="Izbrana podjetja">
-                {companies.map((company) => (
-                  <li key={company.id}>
-                    {company.name} ({company.taxNumber}){" "}
-                    <button
-                      type="button"
-                      onClick={() => toggleCompany(company)}
-                      aria-label={`Odstrani ${company.name} (${company.taxNumber})`}
-                    >
-                      Odstrani
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {errors.clientIds && (
-              <p id="invite-companies-error" className="error">
-                {errors.clientIds}
-              </p>
-            )}
-          </fieldset>
+          <CompanyPicker
+            companies={companies}
+            toggleCompany={toggleCompany}
+            error={errors.clientIds}
+          />
           {issueError && (
             <p role="alert" className="error">
               {issueError}
@@ -298,48 +366,17 @@ export default function UserInvitationsPage() {
           {reissueError}
         </p>
       )}
-      {!invitations && (
-        <p role="status" className="loading">
-          Nalaganje povabil …
-        </p>
-      )}
-      {invitations?.failed && (
-        <p role="alert">Povabil ni bilo mogoče naložiti.</p>
-      )}
-      {invitations?.data?.items.length === 0 && (
-        <p className="empty">Na tej strani ni čakajočih povabil.</p>
-      )}
-      {invitations?.data && invitations.data.items.length > 0 && (
-        <DataTable
-          items={invitations.data.items}
-          rowKey={(item) => item.userId}
-          columns={[
-            { label: "Ime in priimek", render: (item) => item.fullName },
-            { label: "E-pošta", render: (item) => item.email },
-            {
-              label: "Iztek",
-              render: (item) => (
-                <time dateTime={item.expiresAt}>
-                  {dateFormat.format(new Date(item.expiresAt))}
-                </time>
-              ),
-            },
-            {
-              label: "Dejanje",
-              render: (item) => (
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-label={`Ponovno izdaj povabilo za ${item.email}`}
-                  onClick={() => void submitInvitation(item.userId)}
-                >
-                  Ponovno izdaj
-                </button>
-              ),
-            },
-          ]}
-        />
-      )}
+      <ListState
+        result={invitations}
+        loading="Nalaganje povabil …"
+        error="Povabil ni bilo mogoče naložiti."
+        empty="Na tej strani ni čakajočih povabil."
+      />
+      <PendingInvitations
+        items={invitations?.data?.items ?? []}
+        busy={busy}
+        onReissue={(userId) => void submitInvitation(userId)}
+      />
       <Pagination
         page={invitationPage}
         totalPages={invitations?.data?.totalPages ?? 0}

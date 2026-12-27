@@ -48,19 +48,28 @@ export default function MarkPaidDialog({ invoice, onDone, onCancel }: Props) {
       method: "POST",
       body: form,
     }).catch(() => null);
-    setBusy(false);
-    if (!res)
+    if (!res) {
+      setBusy(false);
       return setError("Plačila ni bilo mogoče shraniti. Poskusite znova.");
+    }
     if (res.ok) return onDone();
 
     const body = await res.json().catch(() => ({}));
+    setBusy(false);
     setError(
       body.details?.paidOn?.[0] ?? body.error ?? `Napaka (HTTP ${res.status})`,
     );
   }
 
   return (
-    <dialog ref={dialog} onCancel={onCancel} aria-labelledby="payment-title">
+    <dialog
+      ref={dialog}
+      onCancel={(event) => {
+        if (busy) event.preventDefault();
+        else onCancel();
+      }}
+      aria-labelledby="payment-title"
+    >
       <form onSubmit={handleSubmit}>
         <h2 id="payment-title">Označi kot plačano</h2>
         <dl>
@@ -100,7 +109,7 @@ export default function MarkPaidDialog({ invoice, onDone, onCancel }: Props) {
           <button type="submit" disabled={busy}>
             {busy ? "Shranjevanje …" : "Potrdi plačilo"}
           </button>
-          <button type="button" onClick={onCancel}>
+          <button type="button" onClick={onCancel} disabled={busy}>
             Prekliči
           </button>
         </div>

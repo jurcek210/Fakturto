@@ -92,6 +92,65 @@ function saveArchive(blob: Blob, filename: string) {
   }
 }
 
+function validateDates(from: string, to: string) {
+  const errors: DateErrors = {};
+  if (!isCalendarDate(from)) errors.from = "Vnesite veljaven začetni datum.";
+  if (!isCalendarDate(to)) errors.to = "Vnesite veljaven končni datum.";
+  if (!errors.from && !errors.to && to < from) {
+    errors.to = "Končni datum mora biti enak začetnemu datumu ali poznejši.";
+  }
+  return errors;
+}
+
+function CompanyPageControls({
+  companies,
+  companyError,
+  page,
+  busy,
+  loadCompanies,
+}: {
+  companies: Page<Company> | null;
+  companyError: boolean;
+  page: number;
+  busy: boolean;
+  loadCompanies: (page: number) => void;
+}) {
+  return companyError ? (
+    <div>
+      <span role="alert">
+        Seznama strank ni bilo mogoče naložiti.{" "}
+      </span>
+      <button type="button" onClick={() => loadCompanies(page)}>
+        Poskusi znova
+      </button>
+    </div>
+  ) : !companies ? (
+    <span role="status">Nalaganje strank …</span>
+  ) : companies.totalPages === 0 ? (
+    <span>Ni dodeljenih aktivnih strank.</span>
+  ) : companies.totalPages > 1 ? (
+    <div className="actions">
+      <button
+        type="button"
+        disabled={busy || page === 1}
+        onClick={() => loadCompanies(page - 1)}
+      >
+        Prejšnja
+      </button>
+      <span>
+        Stran {page} / {companies.totalPages}
+      </span>
+      <button
+        type="button"
+        disabled={busy || page >= companies.totalPages}
+        onClick={() => loadCompanies(page + 1)}
+      >
+        Naslednja
+      </button>
+    </div>
+  ) : null;
+}
+
 export default function InvoiceArchivePage() {
   const [page, setPage] = useState(1);
   const [companies, setCompanies] = useState<Page<Company> | null>(null);
@@ -144,12 +203,7 @@ export default function InvoiceArchivePage() {
     event.preventDefault();
     if (request.current) return;
     setNotice(null);
-    const errors: DateErrors = {};
-    if (!isCalendarDate(from)) errors.from = "Vnesite veljaven začetni datum.";
-    if (!isCalendarDate(to)) errors.to = "Vnesite veljaven končni datum.";
-    if (!errors.from && !errors.to && to < from) {
-      errors.to = "Končni datum mora biti enak začetnemu datumu ali poznejši.";
-    }
+    const errors = validateDates(from, to);
     setDateErrors(errors);
     setCompanyRequired(!company);
     if (!company || errors.from || errors.to) return;
@@ -194,8 +248,6 @@ export default function InvoiceArchivePage() {
   }
 
   const options = companies?.items ?? [];
-  const includeSelected =
-    company && !options.some(({ id }) => id === company.id);
 
   return (
     <>
@@ -221,10 +273,7 @@ export default function InvoiceArchivePage() {
               }}
             >
               <option value="">Izberite stranko</option>
-              {includeSelected && (
-                <option value={company.id}>{company.name}</option>
-              )}
-              {options.map(({ id, name }) => (
+              {companyOptions(options, company).map(({ id, name }) => (
                 <option key={id} value={id}>
                   {name}
                 </option>
@@ -235,40 +284,13 @@ export default function InvoiceArchivePage() {
                 Izberite stranko.
               </span>
             )}
-            {companyError ? (
-              <div>
-                <span role="alert">
-                  Seznama strank ni bilo mogoče naložiti.{" "}
-                </span>
-                <button type="button" onClick={() => loadCompanies(page)}>
-                  Poskusi znova
-                </button>
-              </div>
-            ) : !companies ? (
-              <span role="status">Nalaganje strank …</span>
-            ) : companies.totalPages === 0 ? (
-              <span>Ni dodeljenih aktivnih strank.</span>
-            ) : companies.totalPages > 1 ? (
-              <div className="actions">
-                <button
-                  type="button"
-                  disabled={busy || page === 1}
-                  onClick={() => loadCompanies(page - 1)}
-                >
-                  Prejšnja
-                </button>
-                <span>
-                  Stran {page} / {companies.totalPages}
-                </span>
-                <button
-                  type="button"
-                  disabled={busy || page >= companies.totalPages}
-                  onClick={() => loadCompanies(page + 1)}
-                >
-                  Naslednja
-                </button>
-              </div>
-            ) : null}
+            <CompanyPageControls
+              companies={companies}
+              companyError={companyError}
+              page={page}
+              busy={busy}
+              loadCompanies={loadCompanies}
+            />
           </div>
           <FormField
             id="archive-from"
@@ -334,4 +356,9 @@ export default function InvoiceArchivePage() {
       </div>
     </>
   );
+}
+
+function companyOptions(options: Company[], selected: Company | null) {
+  if (!selected || options.some(({ id }) => id === selected.id)) return options;
+  return [selected, ...options];
 }

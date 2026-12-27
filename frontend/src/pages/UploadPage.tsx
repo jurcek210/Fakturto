@@ -1,6 +1,7 @@
 import { useState, type ChangeEvent } from "react";
 import { useNavigate } from "react-router";
 import { useList } from "../useList";
+import ListState from "../components/ListState";
 import { apiFetch } from "../auth";
 import { FILE_ERROR, isAllowedFile } from "../invoices";
 
@@ -43,17 +44,12 @@ export default function UploadPage() {
   return (
     <div className="panel upload-panel">
       <h1>Naloži račun</h1>
-      {!companies && (
-        <p role="status" className="loading">
-          Nalaganje podjetij …
-        </p>
-      )}
-      {companies?.failed && (
-        <p role="alert">Seznama podjetij ni bilo mogoče naložiti.</p>
-      )}
-      {companies?.data && !clients.length && (
-        <p className="empty">Ni razpoložljivih podjetij.</p>
-      )}
+      <ListState
+        result={companies}
+        loading="Nalaganje podjetij …"
+        error="Seznama podjetij ni bilo mogoče naložiti."
+        empty="Ni razpoložljivih podjetij."
+      />
 
       {clients.length > 1 && (
         <select
