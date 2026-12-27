@@ -213,6 +213,20 @@ export function client(repo, trustedSha) {
   }
   return {
     snapshot,
+    pulls: () => api.pages("pulls?state=open&base=main").flat(),
+    status(sha, state, description) {
+      const path = "commits/" + sha + "/status";
+      const previous = api
+        .get(path)
+        .statuses.find((s) => s.context === "agent-review");
+      if (previous?.state === state && previous.description === description)
+        return;
+      api.post("statuses/" + sha, {
+        context: "agent-review",
+        state,
+        description,
+      });
+    },
     open: () =>
       api
         .pages("pulls?state=open&base=main")

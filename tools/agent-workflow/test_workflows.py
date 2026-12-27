@@ -92,14 +92,25 @@ class Workflows(unittest.TestCase):
 class RepairWorkflow(unittest.TestCase):
     def test_trust_boundary(self):
         config = load("agent-repair.yml")
-        self.assertEqual(set(config["on"]), {"workflow_dispatch", "schedule"})
+        self.assertEqual(set(config["on"]), {"workflow_dispatch", "schedule", "issues", "workflow_run"})
         self.assertEqual(config["concurrency"]["cancel-in-progress"], "false")
         jobs = config["jobs"]
         self.assertIn("refs/heads/main", jobs["preview"]["if"])
-        for job in jobs.values():
-            self.assertEqual(job["steps"][0]["with"], {
-                "ref": "${{ github.sha }}", "persist-credentials": "false"})
-            self.assertNotIn("secrets.", str(job))
+        for name, job in jobs.items():
+            checkout = {"ref": "${{ github.sha }}", "persist-credentials": "false"}
+            if name in ("preview", "review-status"):
+                checkout["fetch-depth"] = "0"
+            self.assertEqual(job["steps"][0]["with"], checkout)
+            if name != "merge":
+                self.assertNotIn("secrets.", str(job))
+        self.assertEqual(jobs["merge"]["environment"], "agent-merge")
+        self.assertEqual(set(jobs["merge"]["permissions"].values()), {"read"})
+        self.assertEqual(jobs["merge"]["steps"][-1]["env"]["MERGE_TOKEN"],
+                         "${{ secrets.AGENT_MERGE_TOKEN }}")
+        self.assertEqual(jobs["review-status"]["permissions"]["statuses"], "write")
+        self.assertIn("!inputs.dry_run", jobs["review-status"]["if"])
+        self.assertEqual(set(jobs["merge"]["needs"]), {"review-status", "preview"})
+        self.assertIn("github.event_name == 'schedule'", jobs["preview"]["if"])
         self.assertEqual(set(jobs["preview"]["permissions"].values()), {"read"})
         self.assertNotIn("id-token", jobs["reserve"]["permissions"])
         self.assertEqual(jobs["repair"]["permissions"]["contents"], "read")
@@ -122,7 +133,7 @@ class RepairWorkflow(unittest.TestCase):
     def test_no_live_reruns_or_dry_run_writes(self):
         config = load("agent-repair.yml")
         self.assertEqual(config["on"]["workflow_dispatch"]["inputs"]["dry_run"]["default"], "true")
-        for name in ("reserve", "repair"):
+        for name in ("reserve", "repair", "merge"):
             condition = config["jobs"][name]["if"]
             for guard in ("!inputs.dry_run", "github.run_attempt == 1", "AGENT_AUTOMATION_ENABLED"):
                 self.assertIn(guard, condition)

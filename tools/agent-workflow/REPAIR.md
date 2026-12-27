@@ -27,7 +27,7 @@ odločitev. V polje pr lahko vpišeš eno številko. Urnik lahko zamuja.
 3. Po vključitvi workflowa v main najprej izberi Run workflow z dry_run.
    Preveri rezultate in dovoljenja. Šele nato za namenski preizkus na ločenem
    PR nastavi Actions repository variable `AGENT_AUTOMATION_ENABLED=true`.
-   Manjkajoča spremenljivka izklopi zapisovanje in agenta. Simulacija prikaže
+   Manjkajoča spremenljivka izklopi popravke in združevanje. Status pregleda ostane aktiven. Simulacija prikaže
    odločitev ob predpostavki vklopa. Tudi samodejni urnik vključuje vse
    ustrezne PR-je. Pred vklopom označi izvzete z agent:paused.
 4. Preizkusi eno znano kršitev, en tag, en commit na obstoječi veji in nova
@@ -57,8 +57,7 @@ odločitev. V polje pr lahko vpišeš eno številko. Urnik lahko zamuja.
 - Zadnja odločilna človeška odobritev mora biti za aktualni commit, od drugega
   uporabnika s pravico pisanja. Nov SHA, umik, nerešene niti ali zahteva po
   spremembah preprečijo ustrezno potrditev. Nad 100 niti pregled varno odpove.
-  reviewPassed je podatek v dnevniku za prihodnjo odločitev, ni obvezni status
-  PR-ja in nikoli ne sproži združitve.
+  `reviewPassed` je skupaj s CI in klasifikacijo pogoj za status `agent-review`.
 - CI preverja izvor izvajanja, PR in SHA za lint, build, test, e2e, megalinter,
   agent-policy-tests in agent-policy. Neuspešna politika, manjkajoč rezultat,
   preklic ali neznan izvor ne dovolijo popravljanja. Počaka na dokončan CI

@@ -112,7 +112,7 @@ Brez `--expect-agent` človeški PR dobi `not-applicable` in kodo 0 brez upravi�
 
 [github.mjs](github.mjs) bere GraphQL po straneh, vključno z oznakami in katalogom tipov. Izrecni `issueType: null` loči od izpuščenega polja, napake ali delnega odziva. [validate-pr.mjs](validate-pr.mjs) zahteva odprt PR iz istega repozitorija proti main, pripravljen na pregled. Prek closingIssuesReferences zahteva en odprt lokalni issue. Povratni closedByPullRequestsReferences z includeClosedPrs=false mora vrniti samo ta PR. Štejejo tudi povezani osnutki. Povezav samo v prostem besedilu ni mogoče zanesljivo zaznati.
 
-REST seznam datotek vključuje prejšnja imena. Več kot 3000 datotek blokira odločitev. Ponovno branje preveri stabilnost PR-ja in podatkov issueja. To ni atomska transakcija. Pred prihodnjo združitvijo bo treba ponoviti preverjanje na zadnjem SHA iz zaupanja vredne različice politike.
+REST seznam datotek vključuje prejšnja imena. Več kot 3000 datotek blokira odločitev. Ponovno branje preveri stabilnost PR-ja in podatkov issueja. Krmilnik ponovi preverjanje pred združitvijo.
 
 `validated` (0) pomeni uspešno povezavo in klasifikacijo, tudi kadar je zahtevana človeška odobritev. `paused` in `blocked` vrneta 1. Pri uporabi modula neposredno obravnavaj tudi vsako izjemo kot blokado. Koda 0 sama nikoli ne dovoljuje združitve.
 
@@ -174,7 +174,50 @@ Pred obvezno uporabo preveri na GitHubu izvor check-runa, njegov SHA in odziv na
 commit med pregledom. Potreben je neodvisen izdajatelj končne odločitve ter ponovna
 presoja neposredno pred združitvijo.
 
+### Končni pregled in združitev
+
+Po vključitvi v main workflow Agent repair iz zaščitene veje objavi status
+`agent-review` na head SHA. Ob zaključku Agent policy, CI/CD Pipeline ali
+Pullfrog in ob spremembah oznak, tipa ali stanja issueja osveži status.
+Urnik na 15 minut zajame tudi umike človeških odobritev in spremembe niti.
+Odločitev je asinhrona. Po spremembah pred ročno združitvijo počakaj na svež
+rezultat. GitHub veže status na SHA, zato pri spremembi metapodatkov brez
+novega commita do ponovne presoje lahko ostane viden star uspeh.
+
+- Človeški PR dobi uspešen `human-pr` brez agentne klasifikacije.
+- Pullfrog potrebuje uspešen CI, preverjen neodvisni pregled istega SHA in
+  razrešene niti. `agent:paused` blokira agentni PR.
+- Feature, size:large, sensitive, občutljive poti in needs-human zahtevajo
+  še človeško odobritev istega SHA in ročno združitev. Krmilnik ponovi tudi
+  preverjanje zahtevanih načrtov. Native auto-merge za te PR-je ne nastavljaj.
+- Samo majhen Bug ali Task brez teh omejitev je kandidat za samodejno združitev.
+  Urnik ali ročni zagon brez dry-run ob vklopljenem stikalu in prazni vrsti
+  popravkov izbere največ en PR. Pred klicem GitHub API znova preveri issue,
+  tip, velikost, oznake, zaščito in stanje main, preglede in CI. API zahteva
+  ujemanje head SHA. Oznak in združitve GitHub ne preverja v isti transakciji.
+
+#### Ročna namestitev
+
+1. Pusti `AGENT_AUTOMATION_ENABLED=false`. Na obstoječem PR preveri status
+   in zaženi Agent repair na main z `dry_run=true`. Simulacija samo bere,
+   tudi statusov ne objavlja. Končno preverjanje zaščite main je del živega zagona.
+2. Na main zahtevaj PR, aktualnost veje, prepoved obhoda in preverjanja
+   lint, build, test, e2e, megalinter, agent-policy-tests, agent-policy,
+   agent-review (GitHub Actions). Zahtevo po človeški odobritvi uveljavlja
+   agent-review pogojno. Ne zahtevaj univerzalne odobritve za vse PR-je.
+3. V Settings → Environments ustvari `agent-merge`. Dovoli samo vejo main,
+   brez tagov. Kot environment secret `AGENT_MERGE_TOKEN` shrani fine-grained
+   PAT samo za Fakturto s Contents: Read and write, brez obhoda zaščite.
+   Dovoli merge commits. [GitHub API](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request)
+   uporabi žeton samo za združitev. Običajni [GITHUB_TOKEN](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
+   bi preprečil zagon obstoječega deploymenta ob push na main.
+4. Pullfrog Auto-merge pusti izključen. Pred vklopom preveri vse odprte PR-je
+   in [pravila popravkov](REPAIR.md). Stikalo upravlja tako popravke kot združevanje.
+
 ### Merge Queue
+
+[GitHub Merge Queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue)
+ni na voljo javnemu repozitoriju osebnega računa Fakturto.
 
 Pri `merge_group.checks_requested` CI zažene lint, build, test, e2e in megalinter.
 MegaLinter prevzame head_sha in base_sha skupine. Običajni PR uporablja head.sha in
@@ -183,16 +226,16 @@ na push v main. Agent-policy pri skupini izrecno vrne napako. Pred uporabo vrste
 treba zanesljivo povezati kandidatni SHA z vsemi PR-ji in njihovimi aktualnimi SHA.
 Za agent-review bo potreben dokaz neodvisnega pregleda vsakega SHA. Za agent-security-gate
 bo treba izračunati obseg sprememb skupine in izvesti potrebna preverjanja nad kandidatom.
-Obe preverjanji sta prihodnje delo. Ne nastavi ju kot obvezni brez izvedbe in preizkusa.
+Preverjanji skupine še nista izvedeni. Status agent-review velja le za posamezne PR-je.
 
 ## Testi
 
 Iz korena projekta z Node.js 22 ali novejšim, za teste YAML pa s Python in PyYAML
 
 ```sh
-node --test tools/agent-workflow/policy.test.mjs tools/agent-workflow/github.test.mjs tools/agent-workflow/planning.test.mjs
+node --test 'tools/agent-workflow/*.test.mjs'
 python -I tools/agent-workflow/test_workflows.py
-actionlint .github/workflows/ci-cd.yml .github/workflows/agent-policy.yml
+actionlint .github/workflows/ci-cd.yml .github/workflows/agent-policy.yml .github/workflows/agent-repair.yml
 ```
 
 Testi YAML preverjajo matriko dogodkov in pogoje v datotekah. Izvajanje na GitHubovih
