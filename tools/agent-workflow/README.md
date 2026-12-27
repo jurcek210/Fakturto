@@ -34,7 +34,7 @@ const result = evaluatePolicy({
 
 - `agent:paused` na issueju ali PR-ju ustavi avtomatizacijo. Sam premor ne spremeni zahteve po potrditvi.
 - Feature, velika naloga, občutljiva pot ali oznaki `needs-human` oziroma `sensitive` zahtevajo človeško potrditev zadnjega SHA.
-- `autoMergeEligible: true` pomeni samo kandidata po klasifikaciji. Zaporedje dokumentacije preverja ločeni agent-policy. Skupno omejitev dveh popravkov, dejanske odobritve in uspeh CI bo moral preveriti krmilnik. Ta faza ne izvaja teh operacij.
+- `autoMergeEligible: true` pomeni samo kandidata po klasifikaciji. Zaporedje dokumentacije preverja `agent-policy`. Krmilnik pred samodejno združitvijo ponovno preveri klasifikacijo, stanje popravkov, CI in neodvisni pregled.
 
 ## Občutljive poti
 
@@ -112,7 +112,7 @@ Brez `--expect-agent` človeški PR dobi `not-applicable` in kodo 0 brez upravi�
 
 [github.mjs](github.mjs) bere GraphQL po straneh, vključno z oznakami in katalogom tipov. Izrecni `issueType: null` loči od izpuščenega polja, napake ali delnega odziva. [validate-pr.mjs](validate-pr.mjs) zahteva odprt PR iz istega repozitorija proti main, pripravljen na pregled. Prek closingIssuesReferences zahteva en odprt lokalni issue. Povratni closedByPullRequestsReferences z includeClosedPrs=false mora vrniti samo ta PR. Štejejo tudi povezani osnutki. Povezav samo v prostem besedilu ni mogoče zanesljivo zaznati.
 
-REST seznam datotek vključuje prejšnja imena. Več kot 3000 datotek blokira odločitev. Ponovno branje preveri stabilnost PR-ja in podatkov issueja. Krmilnik ponovi preverjanje pred združitvijo.
+REST seznam datotek vključuje prejšnja imena. Več kot 3000 datotek blokira odločitev. Ponovno branje preveri stabilnost PR-ja in podatkov issueja. Krmilnik ponovi preverjanje pred samodejno združitvijo.
 
 `validated` (0) pomeni uspešno povezavo in klasifikacijo, tudi kadar je zahtevana človeška odobritev. `paused` in `blocked` vrneta 1. Pri uporabi modula neposredno obravnavaj tudi vsako izjemo kot blokado. Koda 0 sama nikoli ne dovoljuje združitve.
 
@@ -163,33 +163,38 @@ veljati šele v prihodnjih pregledih s posodobljeno osnovo.
 Job primerja svoj `head_sha` iz API-ja za trenutni poskus z glavo PR dogodka.
 [check-pr.mjs](check-pr.mjs) preveri tudi oba SHA iz GraphQL in izvede klasifikacijo
 ter načrtovanje. Pred uspešnim zaključkom ponovno prebere glavo PR-ja.
-`agent:paused` povzroči neuspeh. `needs-human`, velikost, Feature in občutljive poti
-so prikazani v odločitvi o človeški potrditvi. Veljavnosti same odobritve še ne preverjamo.
+`agent:paused` povzroči neuspeh. Job ugotovi, ali je človeška odobritev obvezna.
+Uspešen `agent-policy` sam po sebi ne potrjuje, da je bila odobritev izdana ali da še velja.
 
 **Preverjanje še ni končna zaščita za združitev.** Workflow na dogodku pull_request
 lahko PR spremeni, tudi če so preverjevalni moduli iz osnovne veje. Ime joba ni dokaz
 zaupanja vrednega izvora. Sprememba tipa ali oznak samo na issueju ne sproži PR dogodka.
 Prav tako ponovni zagon starega dogodka ne nadomesti preverjanja aktualnega SHA.
-Pred obvezno uporabo preveri na GitHubu izvor check-runa, njegov SHA in odziv na nov
-commit med pregledom. Potreben je neodvisen izdajatelj končne odločitve ter ponovna
-presoja neposredno pred združitvijo.
 
 ### Končni pregled in združitev
 
 [Agent repair](../../.github/workflows/agent-repair.yml) uporablja obstoječi urnik in
 ročno simulacijo. Pregled je samo bralen. Običajen človeški PR izpiše `human-pr`.
-Samodejna združitev je namenjena samo Pullfrog Bug ali Task s `size:small`.
+
+**Samodejna združitev.** Krmilnik lahko združi samo Pullfrog PR za Bug ali Task z oznako `size:small`.
 Krmilnik zahteva uspešen CI, preverjen neodvisni pregled trenutnega SHA,
-razrešene niti in odločitev popravljanja `no-fix`. Oznake `agent:paused`,
-`needs-human`, `sensitive` in občutljive poti izključijo samodejno združitev.
+razrešene niti in odločitev popravljanja `no-fix`. Če ima PR ali povezani issue
+oznako `needs-human` ali `sensitive`, se PR nikoli ne združi samodejno.
+Samodejno združitev izključijo tudi občutljive poti. `agent:paused` ustavi avtomatizacijo.
 Kadar ni ciljev za popravke, pred združitvijo znova preveri največ enega kandidata.
 GitHub prejme pričakovani SHA in uveljavi zaščito veje.
 
-Za Feature je obvezna sprememba v `docs/specs/`, za velik Bug ali Task pa v
-`docs/agent-plans/`. Obstoječi `agent-policy` preveri načrt, povezavo z issuejem
-in vrstni red commitov. [CODEOWNERS](../../.github/CODEOWNERS) za ti mapi in
-občutljive poti določa človeškega pregledovalca. Odobritev ob ročni združitvi
-preverja GitHub. Po umiku odobritve je potrebna nova odobritev.
+**Ročna združitev.** Vzdrževalec pred združitvijo preveri tip in velikost naloge,
+oznake PR-ja in issueja ter spremenjene poti. Za Feature, `size:large`, občutljive
+spremembe ali katero koli od oznak `needs-human` in `sensitive` mora preveriti
+veljavno človeško odobritev zadnjega SHA. Če odobritev manjka, je bila umaknjena
+ali velja za starejši commit, mora počakati na novo odobritev.
+
+**Zaščita poti.** Za Feature je obvezna sprememba v `docs/specs/`, za velik Bug
+ali Task pa v `docs/agent-plans/`. `agent-policy` preveri načrt, povezavo z issuejem
+in vrstni red commitov. Ob vključeni možnosti **Require review from Code Owners**
+GitHub zahteva odobritev lastnika kode za ti mapi in druge poti iz
+[CODEOWNERS](../../.github/CODEOWNERS).
 
 #### Ročna namestitev
 
@@ -220,10 +225,13 @@ preverja GitHub. Po umiku odobritve je potrebna nova odobritev.
   Objava, migracije in deployment zahtevajo uspešen lint, build in teste ter
   ujemanje SHA na main. Če sprožitev odpove, je PR že združen. Po preverjanju
   SHA lahko CI/CD zaženeš ročno na main s tem SHA.
-- CODEOWNERS preverja poti, ne oznak ali tipa issueja. Sprememba klasifikacije
-  samo na issueju ne sproži novega agent-policy. Pred ročno združitvijo po
-  spremembi zahtev osveži PR in preveri načrt. Oznake same ne vsilijo človeške
-  odobritve na GitHubu. Pri spremembah občutljivih poti uskladi CODEOWNERS in
+- **Zavestno sprejeta omejitev fakultetnega demonstracijskega projekta.**
+  CODEOWNERS ne uveljavlja odobritve neposredno glede na oznake ali tip issueja.
+  Na primer, pri majhnem Tasku z oznako `sensitive` brez sprememb zaščitenih poti
+  krmilnik izključi samodejno združitev, za preverjanje človeške odobritve pa
+  odgovarja vzdrževalec, tudi če GitHub dovoljuje ročno združitev.
+  Sprememba klasifikacije samo na issueju ne sproži novega `agent-policy`.
+  Pri spremembah občutljivih poti uskladi CODEOWNERS in
   sensitive-paths.mjs. Vzorci GitHuba razlikujejo velike in male črke.
 - [Merge Queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue)
   za javni repozitorij osebnega računa ni na voljo. CI ohranja `merge_group`
