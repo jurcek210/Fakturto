@@ -1,0 +1,89 @@
+# Načrti za Feature in večje naloge
+/docs/specs/ @jurcek210
+/docs/agent-plans/ @jurcek210
+
+# CI, agenti, MCP in pravila
+/.github/ @jurcek210
+/.agents/ @jurcek210
+/.codex/ @jurcek210
+/mcp-server/ @jurcek210
+/tools/agent-workflow/ @jurcek210
+/tools/agent-security/ @jurcek210
+/tools/quality/ @jurcek210
+AGENTS.md @jurcek210
+CODEOWNERS @jurcek210
+.mcp.json @jurcek210
+**/.vscode/mcp.json @jurcek210
+.mega-linter.yml @jurcek210
+.semgrep.yml @jurcek210
+.semgrepignore @jurcek210
+.jscpd.json @jurcek210
+eslint.config.* @jurcek210
+
+# Dostop in dokumenti
+/backend/src/middleware/ @jurcek210
+/backend/src/routes/ @jurcek210
+/backend/src/access.ts @jurcek210
+/backend/src/app.ts @jurcek210
+/backend/src/config.ts @jurcek210
+/backend/src/db.ts @jurcek210
+/backend/src/server.ts @jurcek210
+/backend/src/registrationQuota.ts @jurcek210
+/backend/src/userInvitations.ts @jurcek210
+/backend/src/invoiceArchive.ts @jurcek210
+/backend/src/invoiceArchiveCsv.ts @jurcek210
+/backend/src/invoiceStatus.ts @jurcek210
+/backend/src/storage.ts @jurcek210
+/backend/src/upload.ts @jurcek210
+/frontend/src/auth.tsx @jurcek210
+/frontend/src/main.tsx @jurcek210
+/frontend/src/Layout.tsx @jurcek210
+/frontend/src/components/RequireAuth.tsx @jurcek210
+/frontend/src/components/HomeRedirect.tsx @jurcek210
+/frontend/src/pages/LoginPage.tsx @jurcek210
+/frontend/src/pages/RegisterPage.tsx @jurcek210
+/frontend/src/pages/UserInvitationsPage.tsx @jurcek210
+
+# Podatkovna baza in poverilnice
+/backend/prisma/ @jurcek210
+prisma.config.ts @jurcek210
+.env @jurcek210
+.env.* @jurcek210
+.npmrc @jurcek210
+.aws @jurcek210
+secret @jurcek210
+secrets @jurcek210
+secret.* @jurcek210
+secrets.* @jurcek210
+credential @jurcek210
+credentials @jurcek210
+credential.* @jurcek210
+credentials.* @jurcek210
+*.pem @jurcek210
+*.key @jurcek210
+*.pfx @jurcek210
+*.p12 @jurcek210
+
+# Namestitev in odvisnosti
+Dockerfile @jurcek210
+Dockerfile.* @jurcek210
+.dockerignore @jurcek210
+compose.yml @jurcek210
+compose.yaml @jurcek210
+compose.*.yml @jurcek210
+compose.*.yaml @jurcek210
+docker-compose.yml @jurcek210
+docker-compose.yaml @jurcek210
+docker-compose.*.yml @jurcek210
+docker-compose.*.yaml @jurcek210
+vercel.json @jurcek210
+render.yml @jurcek210
+render.yaml @jurcek210
+vite.config.ts @jurcek210
+package.json @jurcek210
+package-lock.json @jurcek210
+npm-shrinkwrap.json @jurcek210
+yarn.lock @jurcek210
+pnpm-lock.yaml @jurcek210
+requirements.txt @jurcek210
+pyproject.toml @jurcek210

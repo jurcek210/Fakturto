@@ -176,68 +176,59 @@ presoja neposredno pred združitvijo.
 
 ### Končni pregled in združitev
 
-Po vključitvi v main workflow Agent repair iz zaščitene veje objavi status
-`agent-review` na head SHA. Ob zaključku Agent policy, CI/CD Pipeline ali
-Pullfrog in ob spremembah oznak, tipa ali stanja issueja osveži status.
-Urnik na 15 minut zajame tudi umike človeških odobritev in spremembe niti.
-Odločitev je asinhrona. Po spremembah pred ročno združitvijo počakaj na svež
-rezultat. GitHub veže status na SHA, zato pri spremembi metapodatkov brez
-novega commita do ponovne presoje lahko ostane viden star uspeh.
+[Agent repair](../../.github/workflows/agent-repair.yml) uporablja obstoječi urnik in
+ročno simulacijo. Pregled je samo bralen. Običajen človeški PR izpiše `human-pr`.
+Samodejna združitev je namenjena samo Pullfrog Bug ali Task s `size:small`.
+Krmilnik zahteva uspešen CI, preverjen neodvisni pregled trenutnega SHA,
+razrešene niti in odločitev popravljanja `no-fix`. Oznake `agent:paused`,
+`needs-human`, `sensitive` in občutljive poti izključijo samodejno združitev.
+Kadar ni ciljev za popravke, pred združitvijo znova preveri največ enega kandidata.
+GitHub prejme pričakovani SHA in uveljavi zaščito veje.
 
-- Človeški PR dobi uspešen `human-pr` brez agentne klasifikacije.
-- Pullfrog potrebuje uspešen CI, preverjen neodvisni pregled istega SHA in
-  razrešene niti. `agent:paused` blokira agentni PR.
-- Feature, size:large, sensitive, občutljive poti in needs-human zahtevajo
-  še človeško odobritev istega SHA in ročno združitev. Krmilnik ponovi tudi
-  preverjanje zahtevanih načrtov. Native auto-merge za te PR-je ne nastavljaj.
-- Samo majhen Bug ali Task brez teh omejitev je kandidat za samodejno združitev.
-  Urnik ali ročni zagon brez dry-run ob vklopljenem stikalu in prazni vrsti
-  popravkov izbere največ en PR. Pred klicem GitHub API znova preveri issue,
-  tip, velikost, oznake, zaščito in stanje main, preglede in CI. API zahteva
-  ujemanje head SHA. Oznak in združitve GitHub ne preverja v isti transakciji.
+Za Feature je obvezna sprememba v `docs/specs/`, za velik Bug ali Task pa v
+`docs/agent-plans/`. Obstoječi `agent-policy` preveri načrt, povezavo z issuejem
+in vrstni red commitov. [CODEOWNERS](../../.github/CODEOWNERS) za ti mapi in
+občutljive poti določa človeškega pregledovalca. Odobritev ob ročni združitvi
+preverja GitHub. Po umiku odobritve je potrebna nova odobritev.
 
 #### Ročna namestitev
 
-1. Do potrditve zaščite pusti `AGENT_AUTOMATION_ENABLED=false` in na main zahtevaj
-   eno človeško odobritev z razveljavitvijo ob novem commitu. V Developer settings
-   → GitHub Apps registriraj zasebno aplikacijo brez webhooka, samo z dovoljenjem
-   Commit statuses → Read and write. Namesti jo samo na Fakturto. Strežnik ni potreben.
-2. V Settings → Environments ustvari `agent-review`. V Selected branches and tags
-   dovoli samo vejo main, brez tagov. Client ID shrani kot spremenljivko okolja
-   `AGENT_REVIEW_CLIENT_ID`, zasebni ključ PEM pa izključno kot skrivnost tega
-   okolja `AGENT_REVIEW_PRIVATE_KEY`. Dostopa ne odobri drugim workflowom.
-   Po vključitvi v main počakaj na urnik. Status se objavi tudi ob izključenih
-   popravkih, medtem ko `dry_run=true` samo bere. Brez poverilnice objava odpove.
-   Na main zahtevaj PR, aktualnost veje, prepoved obhoda in preverjanja lint, build,
-   test, e2e, megalinter, agent-policy-tests, agent-policy in `agent-review`.
-   Za [pričakovanega izdajatelja](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
-   zadnjega izberi namensko aplikacijo. GitHub Actions in Any source sta neustrezna.
-   V zaščiti veje preveri, da ima `agent-review` njen številčni `app_id`. Preveri
-   blokado občutljivega PR-ja brez odobritve zadnjega SHA tudi ob istoimenskem
-   uspehu drugega workflowa. Šele nato zamenjaj splošno zahtevo po odobritvi
-   s pogojno prek `agent-review`. Če vira ne moreš pripeti, ohrani splošno zahtevo.
-3. V Settings → Environments ustvari `agent-merge`. Dovoli samo vejo main,
-   brez tagov. Kot environment secret `AGENT_MERGE_TOKEN` shrani fine-grained
-   PAT samo za Fakturto s Contents: Read and write, brez obhoda zaščite.
-   Dovoli merge commits. [GitHub API](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request)
-   uporabi žeton samo za združitev. Običajni [GITHUB_TOKEN](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
-   bi preprečil zagon obstoječega deploymenta ob push na main.
-4. Pullfrog Auto-merge pusti izključen. Pred vklopom preveri vse odprte PR-je
-   in [pravila popravkov](REPAIR.md). Stikalo upravlja tako popravke kot združevanje.
+1. Do preizkusa pusti `AGENT_AUTOMATION_ENABLED=false`. Preveri, da ima
+   @jurcek210 pravico pisanja. Za njegove lastne PR-je na zaščitenih poteh
+   je potreben še drug človeški lastnik s pravico pisanja. GitHub uporablja
+   [CODEOWNERS iz ciljne veje](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners).
+2. V zaščiti main zahtevaj PR, **Require review from Code Owners**,
+   **Dismiss stale pull request approvals when new commits are pushed**,
+   aktualno vejo in prepoved obhoda. Ne zahtevaj splošne odobritve za vse PR-je.
+   Preveri, da umik odobritve blokira PR z načrtom, majhen PR brez zaščitenih
+   datotek pa lahko napreduje brez človeške odobritve.
+3. Zahtevaj lint, build, test, e2e, megalinter, agent-policy-tests in agent-policy.
+   Odstrani prejšnji status `agent-review`, če je nastavljen. V Pullfrogu ohrani
+   pregled lastnih PR-jev, ponovni pregled ter pullfrog in pullfrog-approval.
+   Krmilnik preverja oba. Če želiš obvezni pullfrog-approval tudi pri ročni
+   združitvi, ga zahtevaj le, če Pullfrog pregleda vse PR-je proti main.
+   Manjkajoč pregled blokira tako preverjanje tudi za človeški PR.
+4. Dovoli merge commits. Pullfrog Auto-merge, Address reviews in Fix CI failures
+   pusti izključene. Preveri [nastavitve popravljanja](REPAIR.md) in izvedi
+   simulacijo z `dry_run=true`. Vklop stikala omogoči tako popravke kot združevanje.
 
-### Merge Queue
+#### Deployment in omejitve
 
-[GitHub Merge Queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue)
-ni na voljo javnemu repozitoriju osebnega računa Fakturto.
-
-Pri `merge_group.checks_requested` CI zažene lint, build, test, e2e in megalinter.
-MegaLinter prevzame head_sha in base_sha skupine. Običajni PR uporablja head.sha in
-base.sha PR-ja. Komentarji so omejeni na PR-je, objava slike, migracije in namestitve
-na push v main. Agent-policy pri skupini izrecno vrne napako. Pred uporabo vrste je
-treba zanesljivo povezati kandidatni SHA z vsemi PR-ji in njihovimi aktualnimi SHA.
-Za agent-review bo potreben dokaz neodvisnega pregleda vsakega SHA. Za agent-security-gate
-bo treba izračunati obseg sprememb skupine in izvesti potrebna preverjanja nad kandidatom.
-Preverjanji skupine še nista izvedeni. Status agent-review velja le za posamezne PR-je.
+- Običajen push v main ohranja CI/CD. Ker [GITHUB_TOKEN](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)
+  ne sproži naslednjega workflowa ob pushu, po uspešni samodejni združitvi
+  krmilnik sproži isti ci-cd.yml prek workflow_dispatch z vrnjenim merged_sha.
+  Objava, migracije in deployment zahtevajo uspešen lint, build in teste ter
+  ujemanje SHA na main. Če sprožitev odpove, je PR že združen. Po preverjanju
+  SHA lahko CI/CD zaženeš ročno na main s tem SHA.
+- CODEOWNERS preverja poti, ne oznak ali tipa issueja. Sprememba klasifikacije
+  samo na issueju ne sproži novega agent-policy. Pred ročno združitvijo po
+  spremembi zahtev osveži PR in preveri načrt. Oznake same ne vsilijo človeške
+  odobritve na GitHubu. Pri spremembah občutljivih poti uskladi CODEOWNERS in
+  sensitive-paths.mjs. Vzorci GitHuba razlikujejo velike in male črke.
+- [Merge Queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue)
+  za javni repozitorij osebnega računa ni na voljo. CI ohranja `merge_group`
+  za lint, build, teste, E2E in MegaLinter brez deploymenta. Agent-policy
+  skupine še zavrača, ker članstvo in odobritve niso preverjeni.
 
 ## Testi
 

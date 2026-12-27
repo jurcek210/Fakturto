@@ -4,12 +4,11 @@ export function requireData(ok, reason = "invalid-response") {
   if (!ok) throw new Error(reason);
 }
 
-export function gh(args, input, token) {
+export function gh(args, input) {
   try {
     return JSON.parse(
       execFileSync("gh", ["api", "--hostname", "github.com", ...args], {
         input,
-        env: token ? { ...process.env, GH_TOKEN: token } : process.env,
         encoding: "utf8",
         timeout: 30000,
         maxBuffer: 8 * 1024 * 1024,

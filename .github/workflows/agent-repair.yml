@@ -1,10 +1,5 @@
 name: Agent repair
 on:
-  workflow_run:
-    workflows: [Agent policy, CI/CD Pipeline, Pullfrog]
-    types: [completed]
-  issues:
-    types: [labeled, unlabeled, edited, closed, reopened, typed, untyped]
   schedule:
     - cron: '11,26,41,56 * * * *'
   workflow_dispatch:
@@ -25,10 +20,7 @@ concurrency:
 jobs:
   preview:
     name: preview
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
-      (inputs.dry_run || vars.AGENT_AUTOMATION_ENABLED == 'true')
+    if: github.ref == 'refs/heads/main' && (inputs.dry_run || vars.AGENT_AUTOMATION_ENABLED == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -39,11 +31,11 @@ jobs:
       pull-requests: read # Check PR head, files and reviews.
     outputs:
       targets: ${{ steps.inspect.outputs.targets }}
+      candidate: ${{ steps.candidate.outputs.target }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 0 # Read planning history without checking out PR code.
           persist-credentials: false
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
@@ -53,61 +45,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ inputs.pr }}
         run: node tools/agent-workflow/repair-cli.mjs preview
-      - if: inputs.dry_run
+      - id: candidate
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ inputs.pr }}
         run: node tools/agent-workflow/merge-cli.mjs preview
 
-  review-status:
-    if: github.ref == 'refs/heads/main' && !inputs.dry_run
-    environment: agent-review
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      actions: read
-      checks: read
-      issues: read
-      pull-requests: read
-    outputs:
-      target: ${{ steps.review.outputs.target }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 22
-      - id: issuer
-        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
-        with:
-          client-id: ${{ vars.AGENT_REVIEW_CLIENT_ID }}
-          private-key: ${{ secrets.AGENT_REVIEW_PRIVATE_KEY }}
-          permission-statuses: write
-      - id: review
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REVIEW_TOKEN: ${{ steps.issuer.outputs.token }}
-          REVIEW_APP: ${{ steps.issuer.outputs.app-slug }}
-          PR: ${{ inputs.pr }}
-          DRY_RUN: 'false'
-        run: node tools/agent-workflow/merge-cli.mjs status
-
   merge:
-    needs: [review-status, preview]
+    needs: preview
     if: >-
       github.run_attempt == 1 && !inputs.dry_run &&
       vars.AGENT_AUTOMATION_ENABLED == 'true' &&
-      needs.review-status.outputs.target != '' && needs.preview.outputs.targets == '[]'
-    environment: agent-merge
+      needs.preview.outputs.candidate != '' && needs.preview.outputs.targets == '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: read
-      actions: read
+      contents: write # Merge only the verified head SHA.
+      actions: write # Dispatch existing CI/CD after a GITHUB_TOKEN merge.
       checks: read
       issues: read
       pull-requests: read
@@ -119,13 +73,18 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - env:
+      - id: submit
+        env:
           GH_TOKEN: ${{ github.token }}
-          MERGE_TOKEN: ${{ secrets.AGENT_MERGE_TOKEN }}
-          TARGET: ${{ needs.review-status.outputs.target }}
+          TARGET: ${{ needs.preview.outputs.candidate }}
           AGENT_AUTOMATION_ENABLED: ${{ vars.AGENT_AUTOMATION_ENABLED }}
-          DRY_RUN: 'false'
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
         run: node tools/agent-workflow/merge-cli.mjs merge
+      - name: Run existing CI/CD on the merged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGED_SHA: ${{ steps.submit.outputs.merged_sha }}
+        run: gh workflow run ci-cd.yml --ref main -f merged_sha="$MERGED_SHA"
 
   reserve:
     name: reserve

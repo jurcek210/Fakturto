@@ -20,13 +20,14 @@ CORE = {"lint", "build", "test"}
 EXTRA = {"e2e", "megalinter", "agent-policy-tests"}
 
 
-def enabled(condition, event, ref):
+def enabled(condition, event, ref, matching_sha=True):
     if condition is None:
         return True
     if condition == "github.event_name == 'pull_request' || github.event_name == 'merge_group'":
         return event in {"pull_request", "merge_group"}
-    if condition == "github.event_name == 'push' && github.ref == 'refs/heads/main'":
-        return event == "push" and ref == "refs/heads/main"
+    if condition == ("github.ref == 'refs/heads/main' && "
+                     "(github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.merged_sha == github.sha))"):
+        return ref == "refs/heads/main" and (event == "push" or (event == "workflow_dispatch" and matching_sha))
     raise AssertionError(condition)
 
 
@@ -53,6 +54,13 @@ class Workflows(unittest.TestCase):
         self.assertEqual(CI["on"]["push"]["branches"], ["main"])
         self.matrix("push", "refs/heads/main", CORE | DEPLOY)
         self.matrix("push", "refs/heads/gh-readonly-queue/main/pr-42", CORE)
+
+    def test_deploy_merged_main_only(self):
+        self.assertEqual(CI["on"]["workflow_dispatch"]["inputs"]["merged_sha"]["required"], "true")
+        self.matrix("workflow_dispatch", "refs/heads/main", CORE | DEPLOY)
+        self.matrix("workflow_dispatch", "refs/heads/feature", CORE)
+        for job in DEPLOY:
+            self.assertFalse(enabled(CI["jobs"][job]["if"], "workflow_dispatch", "refs/heads/main", False))
 
     def test_quality_refs(self):
         steps = CI["jobs"]["megalinter"]["steps"]
@@ -92,37 +100,21 @@ class Workflows(unittest.TestCase):
 class RepairWorkflow(unittest.TestCase):
     def test_trust_boundary(self):
         config = load("agent-repair.yml")
-        self.assertEqual(set(config["on"]), {"workflow_dispatch", "schedule", "issues", "workflow_run"})
+        self.assertEqual(set(config["on"]), {"workflow_dispatch", "schedule"})
         self.assertEqual(config["concurrency"]["cancel-in-progress"], "false")
         jobs = config["jobs"]
         self.assertIn("refs/heads/main", jobs["preview"]["if"])
-        for name, job in jobs.items():
-            checkout = {"ref": "${{ github.sha }}", "persist-credentials": "false"}
-            if name in ("preview", "review-status"):
-                checkout["fetch-depth"] = "0"
-            self.assertEqual(job["steps"][0]["with"], checkout)
-            if name not in ("merge", "review-status"):
-                self.assertNotIn("secrets.", str(job))
-        self.assertEqual(jobs["merge"]["environment"], "agent-merge")
-        self.assertEqual(set(jobs["merge"]["permissions"].values()), {"read"})
-        self.assertEqual(jobs["merge"]["steps"][-1]["env"]["MERGE_TOKEN"],
-                         "${{ secrets.AGENT_MERGE_TOKEN }}")
-        status = jobs["review-status"]
-        self.assertEqual(status["environment"], "agent-review")
-        self.assertEqual(set(status["permissions"].values()), {"read"})
-        issuer, review = status["steps"][-2:]
-        self.assertTrue(issuer["uses"].startswith("actions/create-github-app-token@"))
-        self.assertEqual(issuer["with"], {
-            "client-id": "${{ vars.AGENT_REVIEW_CLIENT_ID }}",
-            "private-key": "${{ secrets.AGENT_REVIEW_PRIVATE_KEY }}",
-            "permission-statuses": "write"})
-        self.assertEqual(review["env"]["REVIEW_TOKEN"], "${{ steps.issuer.outputs.token }}")
-        self.assertEqual(review["env"]["REVIEW_APP"], "${{ steps.issuer.outputs.app-slug }}")
-        self.assertNotIn("secrets.", str(review))
-        self.assertIn("!inputs.dry_run", jobs["review-status"]["if"])
-        self.assertEqual(set(jobs["merge"]["needs"]), {"review-status", "preview"})
-        self.assertIn("github.event_name == 'schedule'", jobs["preview"]["if"])
+        for job in jobs.values():
+            self.assertEqual(job["steps"][0]["with"], {
+                "ref": "${{ github.sha }}", "persist-credentials": "false"})
+            self.assertNotIn("secrets.", str(job))
         self.assertEqual(set(jobs["preview"]["permissions"].values()), {"read"})
+        merge = jobs["merge"]
+        self.assertEqual(merge["needs"], "preview")
+        self.assertIn("needs.preview.outputs.targets == '[]'", merge["if"])
+        self.assertIn("merge-cli.mjs merge", merge["steps"][-2]["run"])
+        self.assertIn("gh workflow run ci-cd.yml --ref main", merge["steps"][-1]["run"])
+        self.assertEqual(merge["steps"][-1]["env"]["MERGED_SHA"], "${{ steps.submit.outputs.merged_sha }}")
         self.assertNotIn("id-token", jobs["reserve"]["permissions"])
         self.assertEqual(jobs["repair"]["permissions"]["contents"], "read")
 
