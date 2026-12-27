@@ -3,8 +3,35 @@ import assert from "node:assert/strict";
 import { inspect, mergeOne } from "./merge.mjs";
 import { evaluatePolicy } from "./policy.mjs";
 import { IneligiblePr } from "./validate-pr.mjs";
+import { publishReview } from "./repair-api.mjs";
 
 const sha = "a".repeat(40);
+
+test("agent-review requires its own issuer even for an identical Actions status", () => {
+  const credentials = { REVIEW_TOKEN: "fixture", REVIEW_APP: "review-app" };
+  let latest = {
+    context: "agent-review",
+    state: "success",
+    description: "manual",
+    creator: { login: "github-actions[bot]" },
+  };
+  let writes = 0;
+  function request(args, body, token) {
+    assert.equal(token, credentials.REVIEW_TOKEN);
+    if (!args.includes("POST")) return [latest];
+    writes++;
+    latest = { ...JSON.parse(body), creator: { login: "review-app[bot]" } };
+    return latest;
+  }
+  const publish = (env) =>
+    publishReview("repos/o/r/", sha, "success", "manual", env, request);
+  assert.throws(() => publish({}), /missing-review-issuer/);
+  publish(credentials);
+  assert.equal(writes, 1);
+  publish(credentials);
+  assert.equal(writes, 1);
+});
+
 function fixture(type = "Task", size = "small", labels = []) {
   const pr = {
     number: 31,

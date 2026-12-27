@@ -101,13 +101,24 @@ class RepairWorkflow(unittest.TestCase):
             if name in ("preview", "review-status"):
                 checkout["fetch-depth"] = "0"
             self.assertEqual(job["steps"][0]["with"], checkout)
-            if name != "merge":
+            if name not in ("merge", "review-status"):
                 self.assertNotIn("secrets.", str(job))
         self.assertEqual(jobs["merge"]["environment"], "agent-merge")
         self.assertEqual(set(jobs["merge"]["permissions"].values()), {"read"})
         self.assertEqual(jobs["merge"]["steps"][-1]["env"]["MERGE_TOKEN"],
                          "${{ secrets.AGENT_MERGE_TOKEN }}")
-        self.assertEqual(jobs["review-status"]["permissions"]["statuses"], "write")
+        status = jobs["review-status"]
+        self.assertEqual(status["environment"], "agent-review")
+        self.assertEqual(set(status["permissions"].values()), {"read"})
+        issuer, review = status["steps"][-2:]
+        self.assertTrue(issuer["uses"].startswith("actions/create-github-app-token@"))
+        self.assertEqual(issuer["with"], {
+            "client-id": "${{ vars.AGENT_REVIEW_CLIENT_ID }}",
+            "private-key": "${{ secrets.AGENT_REVIEW_PRIVATE_KEY }}",
+            "permission-statuses": "write"})
+        self.assertEqual(review["env"]["REVIEW_TOKEN"], "${{ steps.issuer.outputs.token }}")
+        self.assertEqual(review["env"]["REVIEW_APP"], "${{ steps.issuer.outputs.app-slug }}")
+        self.assertNotIn("secrets.", str(review))
         self.assertIn("!inputs.dry_run", jobs["review-status"]["if"])
         self.assertEqual(set(jobs["merge"]["needs"]), {"review-status", "preview"})
         self.assertIn("github.event_name == 'schedule'", jobs["preview"]["if"])

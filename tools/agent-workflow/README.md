@@ -198,13 +198,24 @@ novega commita do ponovne presoje lahko ostane viden star uspeh.
 
 #### Ročna namestitev
 
-1. Pusti `AGENT_AUTOMATION_ENABLED=false`. Na obstoječem PR preveri status
-   in zaženi Agent repair na main z `dry_run=true`. Simulacija samo bere,
-   tudi statusov ne objavlja. Končno preverjanje zaščite main je del živega zagona.
-2. Na main zahtevaj PR, aktualnost veje, prepoved obhoda in preverjanja
-   lint, build, test, e2e, megalinter, agent-policy-tests, agent-policy,
-   agent-review (GitHub Actions). Zahtevo po človeški odobritvi uveljavlja
-   agent-review pogojno. Ne zahtevaj univerzalne odobritve za vse PR-je.
+1. Do potrditve zaščite pusti `AGENT_AUTOMATION_ENABLED=false` in na main zahtevaj
+   eno človeško odobritev z razveljavitvijo ob novem commitu. V Developer settings
+   → GitHub Apps registriraj zasebno aplikacijo brez webhooka, samo z dovoljenjem
+   Commit statuses → Read and write. Namesti jo samo na Fakturto. Strežnik ni potreben.
+2. V Settings → Environments ustvari `agent-review`. V Selected branches and tags
+   dovoli samo vejo main, brez tagov. Client ID shrani kot spremenljivko okolja
+   `AGENT_REVIEW_CLIENT_ID`, zasebni ključ PEM pa izključno kot skrivnost tega
+   okolja `AGENT_REVIEW_PRIVATE_KEY`. Dostopa ne odobri drugim workflowom.
+   Po vključitvi v main počakaj na urnik. Status se objavi tudi ob izključenih
+   popravkih, medtem ko `dry_run=true` samo bere. Brez poverilnice objava odpove.
+   Na main zahtevaj PR, aktualnost veje, prepoved obhoda in preverjanja lint, build,
+   test, e2e, megalinter, agent-policy-tests, agent-policy in `agent-review`.
+   Za [pričakovanega izdajatelja](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
+   zadnjega izberi namensko aplikacijo. GitHub Actions in Any source sta neustrezna.
+   V zaščiti veje preveri, da ima `agent-review` njen številčni `app_id`. Preveri
+   blokado občutljivega PR-ja brez odobritve zadnjega SHA tudi ob istoimenskem
+   uspehu drugega workflowa. Šele nato zamenjaj splošno zahtevo po odobritvi
+   s pogojno prek `agent-review`. Če vira ne moreš pripeti, ohrani splošno zahtevo.
 3. V Settings → Environments ustvari `agent-merge`. Dovoli samo vejo main,
    brez tagov. Kot environment secret `AGENT_MERGE_TOKEN` shrani fine-grained
    PAT samo za Fakturto s Contents: Read and write, brez obhoda zaščite.

@@ -150,6 +150,36 @@ function runReader(api, repo) {
   };
 }
 
+export function publishReview(
+  root,
+  sha,
+  state,
+  description,
+  { REVIEW_TOKEN, REVIEW_APP },
+  request = gh,
+) {
+  requireData(REVIEW_TOKEN && REVIEW_APP, "missing-review-issuer");
+  const context = "agent-review";
+  const previous = request(
+    [root + "commits/" + sha + "/statuses?per_page=100"],
+    undefined,
+    REVIEW_TOKEN,
+  ).find((s) => s.context === context);
+  const issuer = REVIEW_APP + "[bot]";
+  if (
+    previous?.creator?.login === issuer &&
+    previous.state === state &&
+    previous.description === description
+  )
+    return;
+  const posted = request(
+    [root + "statuses/" + sha, "--method", "POST", "--input", "-"],
+    JSON.stringify({ context, state, description }),
+    REVIEW_TOKEN,
+  );
+  requireData(posted.creator?.login === issuer, "unexpected-review-issuer");
+}
+
 export function client(repo, trustedSha) {
   requireData(/^[\w.-]+\/[\w.-]+$/.test(repo), "bad-repo");
   const root = "repos/" + repo + "/";
@@ -215,17 +245,7 @@ export function client(repo, trustedSha) {
     snapshot,
     pulls: () => api.pages("pulls?state=open&base=main").flat(),
     status(sha, state, description) {
-      const path = "commits/" + sha + "/status";
-      const previous = api
-        .get(path)
-        .statuses.find((s) => s.context === "agent-review");
-      if (previous?.state === state && previous.description === description)
-        return;
-      api.post("statuses/" + sha, {
-        context: "agent-review",
-        state,
-        description,
-      });
+      publishReview(root, sha, state, description, process.env);
     },
     open: () =>
       api
