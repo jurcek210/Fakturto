@@ -107,7 +107,7 @@ it("preserves company selection across pages and exposes only the fresh link for
       }),
     }),
   );
-  const row = screen.getByRole("row", { name: /Ana Novak/ });
+  const row = await screen.findByRole("row", { name: /Ana Novak/ });
   expect(row.querySelector("time")?.dateTime).toBe(pending.expiresAt);
   fireEvent.click(screen.getByRole("button", { name: "Kopiraj povezavo" }));
   await screen.findByText(/Kopirajte jo ročno/);

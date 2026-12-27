@@ -52,7 +52,12 @@ function InvoiceOriginalPreview({ id }: { id: string }) {
   }, [id]);
 
   if (error) return <p role="alert">{error}</p>;
-  if (!invoice) return <p role="status">Nalaganje računa …</p>;
+  if (!invoice)
+    return (
+      <p role="status" className="loading">
+        Nalaganje računa …
+      </p>
+    );
 
   const originals = invoice.documents.filter(({ kind }) => kind === "ORIGINAL");
   const original =
@@ -85,7 +90,7 @@ function InvoiceOriginalPreview({ id }: { id: string }) {
       {original ? (
         <DocumentViewer invoiceId={invoice.id} document={original} printable />
       ) : (
-        <p>Račun nima izvirnika.</p>
+        <p className="empty">Račun nima izvirnika.</p>
       )}
     </>
   );

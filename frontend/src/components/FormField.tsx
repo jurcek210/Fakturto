@@ -8,7 +8,7 @@ type Props = ComponentPropsWithoutRef<"input"> & {
 
 export default function FormField({ id, label, error, ...input }: Props) {
   return (
-    <div style={{ display: "grid", gap: 4 }}>
+    <div className="field">
       <label htmlFor={id}>{label}</label>
       <input
         {...input}
@@ -17,7 +17,7 @@ export default function FormField({ id, label, error, ...input }: Props) {
         aria-describedby={error ? `${id}-error` : undefined}
       />
       {error && (
-        <span id={`${id}-error`} style={{ color: "crimson" }}>
+        <span id={`${id}-error`} className="error">
           {error}
         </span>
       )}

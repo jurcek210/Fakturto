@@ -200,134 +200,138 @@ export default function InvoiceArchivePage() {
   return (
     <>
       <h1>Izvoz arhiva</h1>
-      <p>Izberite stranko in obdobje po datumu izdaje računov.</p>
-      <form
-        onSubmit={submit}
-        noValidate
-        style={{ display: "grid", gap: 12, maxWidth: 420 }}
-      >
-        <div style={{ display: "grid", gap: 4 }}>
-          <label htmlFor="archive-company">Stranka</label>
-          <select
-            id="archive-company"
-            value={company?.id ?? ""}
-            disabled={busy || !companies}
-            aria-invalid={companyRequired || undefined}
-            aria-describedby={
-              companyRequired ? "archive-company-error" : undefined
-            }
-            onChange={(event) => {
-              setCompany(
-                options.find(({ id }) => id === event.target.value) ?? null,
-              );
-              setCompanyRequired(false);
-            }}
-          >
-            <option value="">Izberite stranko</option>
-            {includeSelected && (
-              <option value={company.id}>{company.name}</option>
-            )}
-            {options.map(({ id, name }) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </select>
-          {companyRequired && (
-            <span id="archive-company-error" style={{ color: "crimson" }}>
-              Izberite stranko.
-            </span>
-          )}
-          {companyError ? (
-            <div>
-              <span role="alert">Seznama strank ni bilo mogoče naložiti. </span>
-              <button type="button" onClick={() => loadCompanies(page)}>
-                Poskusi znova
-              </button>
-            </div>
-          ) : !companies ? (
-            <span role="status">Nalaganje strank …</span>
-          ) : companies.totalPages === 0 ? (
-            <span>Ni dodeljenih aktivnih strank.</span>
-          ) : companies.totalPages > 1 ? (
-            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <button
-                type="button"
-                disabled={busy || page === 1}
-                onClick={() => loadCompanies(page - 1)}
-              >
-                Prejšnja
-              </button>
-              <span>
-                Stran {page} / {companies.totalPages}
+      <div className="archive-grid">
+        <form className="panel" onSubmit={submit} noValidate>
+          <p>Izberite stranko in obdobje po datumu izdaje računov.</p>
+          <div className="field">
+            <label htmlFor="archive-company">Stranka</label>
+            <select
+              id="archive-company"
+              value={company?.id ?? ""}
+              disabled={busy || !companies}
+              aria-invalid={companyRequired || undefined}
+              aria-describedby={
+                companyRequired ? "archive-company-error" : undefined
+              }
+              onChange={(event) => {
+                setCompany(
+                  options.find(({ id }) => id === event.target.value) ?? null,
+                );
+                setCompanyRequired(false);
+              }}
+            >
+              <option value="">Izberite stranko</option>
+              {includeSelected && (
+                <option value={company.id}>{company.name}</option>
+              )}
+              {options.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            {companyRequired && (
+              <span id="archive-company-error" className="error">
+                Izberite stranko.
               </span>
-              <button
-                type="button"
-                disabled={busy || page >= companies.totalPages}
-                onClick={() => loadCompanies(page + 1)}
-              >
-                Naslednja
-              </button>
-            </div>
-          ) : null}
-        </div>
-        <FormField
-          id="archive-from"
-          label="Začetni datum"
-          type="date"
-          required
-          value={from}
-          error={dateErrors.from}
-          disabled={busy}
-          onChange={(event) => setFrom(event.target.value)}
-        />
-        <FormField
-          id="archive-to"
-          label="Končni datum"
-          type="date"
-          required
-          value={to}
-          error={dateErrors.to}
-          disabled={busy}
-          onChange={(event) => setTo(event.target.value)}
-        />
-        <div style={{ display: "flex", gap: 8 }}>
-          <button
-            type="submit"
-            disabled={busy || !companies || companies.totalPages === 0}
-          >
-            Prenesi ZIP
-          </button>
-          {busy && (
-            <button type="button" onClick={cancel}>
-              Prekliči
+            )}
+            {companyError ? (
+              <div>
+                <span role="alert">
+                  Seznama strank ni bilo mogoče naložiti.{" "}
+                </span>
+                <button type="button" onClick={() => loadCompanies(page)}>
+                  Poskusi znova
+                </button>
+              </div>
+            ) : !companies ? (
+              <span role="status">Nalaganje strank …</span>
+            ) : companies.totalPages === 0 ? (
+              <span>Ni dodeljenih aktivnih strank.</span>
+            ) : companies.totalPages > 1 ? (
+              <div className="actions">
+                <button
+                  type="button"
+                  disabled={busy || page === 1}
+                  onClick={() => loadCompanies(page - 1)}
+                >
+                  Prejšnja
+                </button>
+                <span>
+                  Stran {page} / {companies.totalPages}
+                </span>
+                <button
+                  type="button"
+                  disabled={busy || page >= companies.totalPages}
+                  onClick={() => loadCompanies(page + 1)}
+                >
+                  Naslednja
+                </button>
+              </div>
+            ) : null}
+          </div>
+          <FormField
+            id="archive-from"
+            label="Začetni datum"
+            type="date"
+            required
+            value={from}
+            error={dateErrors.from}
+            disabled={busy}
+            onChange={(event) => setFrom(event.target.value)}
+          />
+          <FormField
+            id="archive-to"
+            label="Končni datum"
+            type="date"
+            required
+            value={to}
+            error={dateErrors.to}
+            disabled={busy}
+            onChange={(event) => setTo(event.target.value)}
+          />
+          <div className="actions">
+            <button
+              type="submit"
+              disabled={busy || !companies || companies.totalPages === 0}
+            >
+              Prenesi ZIP
             </button>
+            {busy && (
+              <button type="button" onClick={cancel}>
+                Prekliči
+              </button>
+            )}
+          </div>
+          {busy && <p role="status">Priprava in prenos arhiva …</p>}
+          {notice && (
+            <p role={notice.error ? "alert" : "status"}>{notice.message}</p>
           )}
-        </div>
-      </form>
-      {busy && <p role="status">Priprava in prenos arhiva …</p>}
-      {notice && (
-        <p role={notice.error ? "alert" : "status"}>{notice.message}</p>
-      )}
-      <p>
-        En izvoz lahko vsebuje do 1000 računov in 4000 izvirnikov s skupno
-        velikostjo do 100 MiB. Omejitev CSV-ja je 4 MiB, omejitev ZIP-a pa 108
-        MiB.
-      </p>
-      <details>
-        <summary>Uvoz podatkov v Excel 365</summary>
-        <p>
-          Razširite ZIP in v Excelu prek Podatki → Iz besedila/CSV odprite
-          datoteko <code>racuni.csv</code>. Izberite UTF-8 in podpičje. V Power
-          Queryju izklopite samodejno zaznavanje vrst ali odstranite korak
-          samodejne pretvorbe. Pred nalaganjem nastavite stolpce »številka
-          računa«, »IBAN« in »sklic« na Besedilo, da ohranite vodilne ničle.
-        </p>
-        <p>
-          Nekatere vrednosti imajo začetni tabulator kot zaščito pred formulami.
-          Pri ponovnem shranjevanju CSV-ja lahko Excel to zaščito spremeni.
-        </p>
-      </details>
+        </form>
+        <aside className="panel">
+          <p>
+            En izvoz lahko vsebuje do 1000 računov in 4000 izvirnikov s skupno
+            velikostjo do 100 MiB. Omejitev CSV-ja je 4 MiB, omejitev ZIP-a pa
+            108 MiB.
+          </p>
+          <details>
+            <summary>Uvoz podatkov v Excel 365</summary>
+            <p>
+              Razširite ZIP in v Excelu prek Podatki → Iz besedila/CSV odprite
+              datoteko <code>racuni.csv</code>. Izberite UTF-8 in podpičje. V
+              Power Queryju izklopite samodejno zaznavanje vrst ali odstranite
+              korak samodejne pretvorbe. Pred nalaganjem nastavite stolpce
+              »številka računa«, »IBAN« in »sklic« na Besedilo, da ohranite
+              vodilne ničle.
+            </p>
+            <p>
+              Nekatere vrednosti imajo začetni tabulator kot zaščito pred
+              formulami. Pri ponovnem shranjevanju CSV-ja lahko Excel to zaščito
+              spremeni.
+            </p>
+          </details>
+        </aside>
+      </div>
     </>
   );
 }

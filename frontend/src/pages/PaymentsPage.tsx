@@ -1,13 +1,11 @@
-import { useEffect, useState } from "react";
+import DataTable from "../components/DataTable";
+import { useList } from "../useList";
+import ListState from "../components/ListState";
+import Pagination from "../components/Pagination";
+import { useState } from "react";
 import { Link } from "react-router";
-import { apiFetch } from "../auth";
 import MarkPaidDialog from "../components/MarkPaidDialog";
-import {
-  formatAmount,
-  formatDate,
-  type InvoiceListItem,
-  type Page,
-} from "../invoices";
+import { formatAmount, formatDate, type InvoiceListItem } from "../invoices";
 
 // Today in Slovenia as "YYYY-MM-DD"
 const today = () =>
@@ -51,33 +49,25 @@ type ClientOption = { id: string; name: string };
 
 // Accountant: invoices ready for payment, with one-click copying into online banking
 export default function PaymentsPage() {
-  const [clients, setClients] = useState<ClientOption[]>([]);
   const [clientId, setClientId] = useState("");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
-  const [data, setData] = useState<Page<InvoiceListItem> | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [paying, setPaying] = useState<InvoiceListItem | null>(null);
   const [reload, setReload] = useState(0);
 
-  useEffect(() => {
-    apiFetch("/api/clients?pageSize=500")
-      .then((res) => res.json())
-      .then((body) => setClients(body.items));
-  }, []);
+  const companies = useList<ClientOption>("/api/clients?pageSize=500");
+  const clients = companies?.data?.items ?? [];
 
-  useEffect(() => {
-    const params = new URLSearchParams({
-      status: "READY_FOR_PAYMENT",
-      sort: "dueDate",
-      page: String(page),
-      search,
-      ...(clientId ? { clientId } : {}),
-    });
-    apiFetch(`/api/invoices?${params}`)
-      .then((res) => res.json())
-      .then(setData);
-  }, [page, search, clientId, reload]);
+  const params = new URLSearchParams({
+    status: "READY_FOR_PAYMENT",
+    sort: "dueDate",
+    page: String(page),
+    search,
+    ...(clientId ? { clientId } : {}),
+  });
+  const result = useList<InvoiceListItem>(`/api/invoices?${params}`, reload);
+  const data = result?.data;
 
   function showToast(message: string) {
     setToast(message);
@@ -92,20 +82,22 @@ export default function PaymentsPage() {
   const copyButton = (value: string | null, what: string) =>
     value && (
       <button
+        aria-label={`Kopiraj ${what.toLowerCase()}`}
         title={`Kopiraj ${what.toLowerCase()}`}
         onClick={() => copy(value, what)}
-        style={{ marginLeft: 6 }}
+        className="copy"
       >
-        📋
+        <span aria-hidden="true" />
       </button>
     );
 
   return (
     <>
-      <h1>Za plačilo {data && `(${data.total})`}</h1>
+      <h1>Za plačilo {data && <span className="count">{data.total}</span>}</h1>
 
-      <div style={{ display: "flex", gap: 16, marginBottom: 12 }}>
+      <div className="filters">
         <select
+          aria-label="Stranka"
           value={clientId}
           onChange={(e) => {
             setClientId(e.target.value);
@@ -120,7 +112,9 @@ export default function PaymentsPage() {
           ))}
         </select>
         <input
-          placeholder="Išči po izdajatelju ali sklicu …"
+          type="search"
+          aria-label="Išči po izdajatelju ali sklicu"
+          placeholder="Išči po izdajatelju ali sklicu"
           value={search}
           onChange={(e) => {
             setSearch(e.target.value);
@@ -129,19 +123,11 @@ export default function PaymentsPage() {
         />
       </div>
 
+      {companies?.failed && (
+        <p role="alert">Seznama strank ni bilo mogoče naložiti.</p>
+      )}
       {toast && (
-        <div
-          role="status"
-          style={{
-            position: "fixed",
-            bottom: 24,
-            right: 24,
-            background: "#333",
-            color: "white",
-            padding: "8px 16px",
-            borderRadius: 4,
-          }}
-        >
+        <div role="status" className="toast">
           {toast}
         </div>
       )}
@@ -158,84 +144,82 @@ export default function PaymentsPage() {
         />
       )}
 
-      {data?.items.length === 0 && <p>Ni računov za plačilo.</p>}
+      <ListState result={result} empty="Ni računov za plačilo." />
       {!!data?.items.length && (
-        <table
-          border={1}
-          cellPadding={6}
-          style={{ borderCollapse: "collapse", width: "100%" }}
-        >
-          <thead>
-            <tr>
-              <th>Rok plačila</th>
-              <th>Stranka</th>
-              <th>Izdajatelj</th>
-              <th>Znesek</th>
-              <th>IBAN</th>
-              <th>Sklic</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.items.map((i) => {
-              const overdue = daysOverdue(i.dueDate);
-              return (
-                <tr key={i.id}>
-                  <td style={{ color: overdue > 0 ? "crimson" : undefined }}>
+        <DataTable
+          items={data.items}
+          rowKey={(i) => i.id}
+          className="payments-table"
+          columns={[
+            {
+              label: "Rok plačila",
+              render: (i) => {
+                const overdue = daysOverdue(i.dueDate);
+                return (
+                  <div className={overdue > 0 ? "overdue" : undefined}>
                     {formatDate(i.dueDate)}
                     {overdue > 0 && (
                       <div>
                         <small>Zapadel pred {overdue} dnevi</small>
                       </div>
                     )}
-                  </td>
-                  <td>{i.client.name}</td>
-                  <td>{i.issuerName}</td>
-                  <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                    {formatAmount(i.amount, i.currency)}
-                    {copyButton(i.amount && amountForBank(i.amount), "Znesek")}
-                  </td>
-                  <td style={{ whiteSpace: "nowrap" }}>
-                    {i.issuerIban}
-                    {copyButton(
-                      i.issuerIban && ibanForBank(i.issuerIban),
-                      "IBAN",
-                    )}
-                  </td>
-                  <td style={{ whiteSpace: "nowrap" }}>
-                    {i.paymentReference ?? "–"}
-                    {copyButton(i.paymentReference, "Sklic")}
-                  </td>
-                  <td>
-                    <Link to={`/invoices/${i.id}/document`}>
-                      Ogled in tisk izvirnika
-                    </Link>{" "}
-                    <button onClick={() => setPaying(i)}>
-                      Označi kot plačano
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+                  </div>
+                );
+              },
+            },
+            { label: "Stranka", render: (i) => i.client.name },
+            { label: "Izdajatelj", render: (i) => i.issuerName ?? "–" },
+            {
+              label: "Znesek",
+              className: "amount",
+              render: (i) => (
+                <>
+                  {formatAmount(i.amount, i.currency)}
+                  {copyButton(i.amount && amountForBank(i.amount), "Znesek")}
+                </>
+              ),
+            },
+            {
+              label: "IBAN",
+              className: "iban",
+              render: (i) => (
+                <>
+                  {i.issuerIban ?? "–"}
+                  {copyButton(
+                    i.issuerIban && ibanForBank(i.issuerIban),
+                    "IBAN",
+                  )}
+                </>
+              ),
+            },
+            {
+              label: "Sklic",
+              render: (i) => (
+                <>
+                  {i.paymentReference ?? "–"}
+                  {copyButton(i.paymentReference, "Sklic")}
+                </>
+              ),
+            },
+            {
+              label: "Dejanja",
+              render: (i) => (
+                <div className="row-actions">
+                  <Link to={`/invoices/${i.id}/document`}>
+                    Ogled in tisk izvirnika
+                  </Link>
+                  <button className="primary" onClick={() => setPaying(i)}>
+                    Označi kot plačano
+                  </button>
+                </div>
+              ),
+            },
+          ]}
+        />
       )}
 
-      {data && data.totalPages > 1 && (
-        <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-          <button disabled={page <= 1} onClick={() => setPage(page - 1)}>
-            ← Nazaj
-          </button>
-          <span>
-            Stran {data.page} / {data.totalPages}
-          </span>
-          <button
-            disabled={page >= data.totalPages}
-            onClick={() => setPage(page + 1)}
-          >
-            Naprej →
-          </button>
-        </div>
+      {data && (
+        <Pagination page={page} totalPages={data.totalPages} onPage={setPage} />
       )}
     </>
   );

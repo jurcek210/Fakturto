@@ -1,5 +1,6 @@
-import { useEffect, useState, type ChangeEvent } from "react";
+import { useState, type ChangeEvent } from "react";
 import { useNavigate } from "react-router";
+import { useList } from "../useList";
 import { apiFetch } from "../auth";
 import { FILE_ERROR, isAllowedFile } from "../invoices";
 
@@ -7,20 +8,12 @@ type ClientOption = { id: string; name: string };
 
 export default function UploadPage() {
   const navigate = useNavigate();
-  const [clients, setClients] = useState<ClientOption[]>([]);
-  const [clientId, setClientId] = useState("");
+  const companies = useList<ClientOption>("/api/clients?pageSize=100");
+  const clients = companies?.data?.items ?? [];
+  const [selected, setClientId] = useState("");
+  const clientId = clients.length === 1 ? clients[0].id : selected;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  // The companies the user may upload for (the API returns only the user's own)
-  useEffect(() => {
-    apiFetch("/api/clients?pageSize=100")
-      .then((res) => res.json())
-      .then((body) => {
-        setClients(body.items);
-        if (body.items.length === 1) setClientId(body.items[0].id);
-      });
-  }, []);
 
   async function handleFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -35,20 +28,39 @@ export default function UploadPage() {
     form.append("clientId", clientId);
     form.append("file", file);
     setBusy(true);
-    const res = await apiFetch("/api/invoices", { method: "POST", body: form });
+    const res = await apiFetch("/api/invoices", {
+      method: "POST",
+      body: form,
+    }).catch(() => null);
     setBusy(false);
 
+    if (!res) return setError("Nalaganje ni uspelo. Poskusite znova.");
     if (res.ok) return navigate("/invoices");
     const body = await res.json().catch(() => ({}));
     setError(body.error ?? `Nalaganje ni uspelo (HTTP ${res.status})`);
   }
 
   return (
-    <div style={{ display: "grid", gap: 12, maxWidth: 400 }}>
+    <div className="panel upload-panel">
       <h1>Naloži račun</h1>
+      {!companies && (
+        <p role="status" className="loading">
+          Nalaganje podjetij …
+        </p>
+      )}
+      {companies?.failed && (
+        <p role="alert">Seznama podjetij ni bilo mogoče naložiti.</p>
+      )}
+      {companies?.data && !clients.length && (
+        <p className="empty">Ni razpoložljivih podjetij.</p>
+      )}
 
       {clients.length > 1 && (
-        <select value={clientId} onChange={(e) => setClientId(e.target.value)}>
+        <select
+          aria-label="Podjetje"
+          value={clientId}
+          onChange={(e) => setClientId(e.target.value)}
+        >
           <option value="">– Izberite podjetje –</option>
           {clients.map((c) => (
             <option key={c.id} value={c.id}>
@@ -59,31 +71,40 @@ export default function UploadPage() {
       )}
       {clients.length === 1 && <p>Podjetje: {clients[0].name}</p>}
 
-      {/* On a phone, capture="environment" opens the back camera */}
-      <label className="button">
-        📷 Fotografiraj račun
-        <input
-          type="file"
-          accept="image/*"
-          capture="environment"
-          onChange={handleFile}
-          disabled={busy}
-          hidden
-        />
-      </label>
-      <label className="button">
-        📄 Izberi PDF ali sliko
-        <input
-          type="file"
-          accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
-          onChange={handleFile}
-          disabled={busy}
-          hidden
-        />
-      </label>
-
-      {busy && <p>Nalaganje …</p>}
-      {error && <p style={{ color: "crimson" }}>{error}</p>}
+      {!!clients.length && (
+        <>
+          <p>PDF, JPG ali PNG do 10 MB</p>
+          <div className="upload-actions">
+            <label className="button">
+              Fotografiraj račun
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={handleFile}
+                disabled={busy}
+                className="file-picker"
+              />
+            </label>
+            <label className="button primary">
+              Izberi PDF ali sliko
+              <input
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                onChange={handleFile}
+                disabled={busy}
+                className="file-picker"
+              />
+            </label>
+          </div>
+        </>
+      )}
+      {busy && (
+        <p role="status" className="loading">
+          Nalaganje …
+        </p>
+      )}
+      {error && <p role="alert">{error}</p>}
     </div>
   );
 }
