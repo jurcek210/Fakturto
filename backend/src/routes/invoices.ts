@@ -8,7 +8,7 @@ import { confirmDataSchema, markPaidSchema } from "../invoiceData.js";
 import { checkTransition, isEditable, transitionInvoice } from "../invoiceStatus.js";
 import { currentUser, requireAuth } from "../middleware/auth.js";
 import { deleteFile, openFile, saveFile, storageKey } from "../storage.js";
-import { acceptInvoiceFile } from "../upload.js";
+import { acceptInvoiceFile, hasDuplicateInvoiceFile } from "../upload.js";
 
 export const invoicesRouter = Router();
 invoicesRouter.use(requireAuth);
@@ -160,33 +160,43 @@ invoicesRouter.post("/", acceptInvoiceFile({ required: true }), async (req, res)
   const file = req.uploaded!;
   const documentId = randomUUID();
   const key = storageKey(client.slug, documentId, file.ext);
-  await saveFile(key, file.buffer);
+  let saved = false;
 
   try {
-    const invoice = await prisma.invoice.create({
-      data: {
-        clientId: client.id,
-        uploadedById: user.id,
-        status: "IN_REVIEW",
-        extractionMethod: "MANUAL",
-        documents: {
-          create: {
-            id: documentId,
-            kind: "ORIGINAL",
-            storageKey: key,
-            originalFilename: file.originalName,
-            mimeType: file.mimeType,
-            sizeBytes: file.size,
-            sha256: file.sha256,
-            uploadedById: user.id,
+    const invoice = await prisma.$transaction(async (tx) => {
+      if (await hasDuplicateInvoiceFile(tx, client.id, file.sha256)) return null;
+
+      await saveFile(key, file.buffer);
+      saved = true;
+      return tx.invoice.create({
+        data: {
+          clientId: client.id,
+          uploadedById: user.id,
+          status: "IN_REVIEW",
+          extractionMethod: "MANUAL",
+          documents: {
+            create: {
+              id: documentId,
+              kind: "ORIGINAL",
+              storageKey: key,
+              originalFilename: file.originalName,
+              mimeType: file.mimeType,
+              sizeBytes: file.size,
+              sha256: file.sha256,
+              uploadedById: user.id,
+            },
           },
         },
-      },
-      select: listSelect,
+        select: listSelect,
+      });
     });
+    if (!invoice) {
+      res.status(409).json({ error: "Ta datoteka je bila za to podjetje že naložena." });
+      return;
+    }
     res.status(201).json(invoice);
   } catch (e) {
-    await deleteFile(key); // no database record → remove the file again
+    if (saved) await deleteFile(key); // no database record → remove the file again
     throw e;
   }
 });
