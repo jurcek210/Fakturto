@@ -31,6 +31,7 @@ jobs:
       pull-requests: read # Check PR head, files and reviews.
     outputs:
       targets: ${{ steps.inspect.outputs.targets }}
+      candidate: ${{ steps.candidate.outputs.target }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -44,6 +45,46 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ inputs.pr }}
         run: node tools/agent-workflow/repair-cli.mjs preview
+      - id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+        run: node tools/agent-workflow/merge-cli.mjs preview
+
+  merge:
+    needs: preview
+    if: >-
+      github.run_attempt == 1 && !inputs.dry_run &&
+      vars.AGENT_AUTOMATION_ENABLED == 'true' &&
+      needs.preview.outputs.candidate != '' && needs.preview.outputs.targets == '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # Merge only the verified head SHA.
+      actions: write # Dispatch existing CI/CD after a GITHUB_TOKEN merge.
+      checks: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - id: submit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ needs.preview.outputs.candidate }}
+          AGENT_AUTOMATION_ENABLED: ${{ vars.AGENT_AUTOMATION_ENABLED }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: node tools/agent-workflow/merge-cli.mjs merge
+      - name: Run existing CI/CD on the merged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGED_SHA: ${{ steps.submit.outputs.merged_sha }}
+        run: gh workflow run ci-cd.yml --ref main -f merged_sha="$MERGED_SHA"
 
   reserve:
     name: reserve

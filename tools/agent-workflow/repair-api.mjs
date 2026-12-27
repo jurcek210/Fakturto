@@ -213,6 +213,7 @@ export function client(repo, trustedSha) {
   }
   return {
     snapshot,
+    pulls: () => api.pages("pulls?state=open&base=main").flat(),
     open: () =>
       api
         .pages("pulls?state=open&base=main")
