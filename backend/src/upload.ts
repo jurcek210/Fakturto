@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 import multer from "multer";
+import type { Prisma } from "./generated/prisma/client.js";
 
 export const FILE_ERROR = "Podprte so datoteke PDF, JPG in PNG do 10 MB";
 const MAX_SIZE = 10 * 1024 * 1024;
@@ -32,6 +33,20 @@ export type UploadedFile = {
   size: number;
   sha256: string;
 };
+
+export async function hasDuplicateInvoiceFile(
+  tx: Prisma.TransactionClient,
+  clientId: string,
+  sha256: string,
+) {
+  // Serialize uploads for this client until the new document is committed.
+  await tx.$queryRaw`SELECT id FROM clients WHERE id = ${clientId}::uuid FOR UPDATE`;
+  const existing = await tx.document.findFirst({
+    where: { kind: "ORIGINAL", sha256, invoice: { clientId } },
+    select: { id: true },
+  });
+  return existing !== null;
+}
 
 declare module "express-serve-static-core" {
   interface Request {

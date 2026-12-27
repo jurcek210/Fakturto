@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { app } from "../app.js";
 import { config } from "../config.js";
 import { prisma } from "../db.js";
+import { deleteFile } from "../storage.js";
 import { createWorld, type World } from "../test/fixtures.js";
 import { FILE_ERROR } from "../upload.js";
 
@@ -14,6 +15,11 @@ beforeAll(async () => {
   w = await createWorld();
 });
 afterAll(async () => {
+  const documents = await prisma.document.findMany({
+    where: { invoice: { clientId: { in: [w.clientA.id, w.clientB.id] } } },
+    select: { storageKey: true },
+  });
+  await Promise.all(documents.map((doc) => deleteFile(doc.storageKey)));
   await w.cleanup();
   await prisma.$disconnect();
 });
@@ -43,6 +49,29 @@ describe("POST /api/invoices", () => {
       new RegExp(`^clients/${w.clientA.slug}/\\d{4}/\\d{2}/${doc.id}\\.pdf$`),
     );
     expect(await readFile(join(config.UPLOAD_DIR, doc.storageKey))).toEqual(pdf);
+  });
+
+  it("accepts only one concurrent upload of the same file per client, even with different names", async () => {
+    const file = Buffer.from("%PDF-1.4\n% duplicate test\n");
+    const where = { clientId: w.clientA.id };
+    const before = await prisma.invoice.count({ where });
+    const [first, second] = await Promise.all([
+      upload(w.auth(w.clientUser)).attach("file", file, "invoice.pdf"),
+      upload(w.auth(w.accountant)).attach("file", file, "copy.pdf"),
+    ]);
+
+    expect([first.status, second.status].sort()).toEqual([201, 409]);
+    const duplicate = first.status === 409 ? first : second;
+    expect(duplicate.body.error).toBe("Ta datoteka je bila za to podjetje že naložena.");
+    expect(await prisma.invoice.count({ where })).toBe(before + 1);
+
+    await upload(w.auth(w.admin))
+      .field("clientId", w.clientB.id)
+      .attach("file", file, "invoice.pdf")
+      .expect(201);
+    await upload(w.auth(w.clientUser))
+      .attach("file", Buffer.concat([file, Buffer.from("2")]), "invoice.pdf")
+      .expect(201);
   });
 
   it("shows the new invoice first in the user's list", async () => {
@@ -84,12 +113,14 @@ describe("POST /api/invoices", () => {
   });
 
   it("does not let a user upload to a company they are not a member of", async () => {
+    const where = { clientId: w.clientB.id };
+    const before = await prisma.invoice.count({ where });
     const res = await upload(w.auth(w.clientUser))
       .field("clientId", w.clientB.id)
       .attach("file", pdf, { filename: "a.pdf", contentType: "application/pdf" });
 
     expect(res.status).toBe(404);
-    expect(await prisma.invoice.count({ where: { clientId: w.clientB.id } })).toBe(1); // only the fixture
+    expect(await prisma.invoice.count({ where })).toBe(before);
   });
 
   it("asks an administrator to choose the company", async () => {
