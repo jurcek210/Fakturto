@@ -58,6 +58,7 @@ export default function MyInvoicesPage() {
         ))}
       </div>
 
+      {data && <p role="status">Število računov: {data.items.length}</p>}
       {data?.items.length === 0 && <p>Ni računov.</p>}
       {!!data?.items.length && (
         <table
