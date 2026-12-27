@@ -1,3 +1,4 @@
+import AccountPanel from "../components/AccountPanel";
 import { useState, type FormEvent } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router";
 import { homePath, useAuth } from "../auth";
@@ -32,31 +33,36 @@ export default function LoginPage() {
   }
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      style={{ display: "grid", gap: 8, maxWidth: 320, margin: "64px auto" }}
-    >
-      <h1>Fakturko – prijava</h1>
-      <input
-        type="email"
-        placeholder="E-pošta"
-        autoComplete="username"
-        value={email}
-        onChange={(e) => setEmail(e.target.value)}
-        required
-      />
-      <input
-        type="password"
-        placeholder="Geslo"
-        autoComplete="current-password"
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        required
-      />
-      {error && <p style={{ color: "crimson", margin: 0 }}>{error}</p>}
-      <button type="submit" disabled={busy}>
-        {busy ? "Prijavljanje …" : "Prijava"}
-      </button>
-    </form>
+    <AccountPanel>
+      <h1>Prijava</h1>
+      <form onSubmit={handleSubmit}>
+        <label>
+          E-pošta
+          <input
+            type="email"
+            placeholder="E-pošta"
+            autoComplete="username"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
+        </label>
+        <label>
+          Geslo
+          <input
+            type="password"
+            placeholder="Geslo"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+          />
+        </label>
+        {error && <p role="alert">{error}</p>}
+        <button type="submit" disabled={busy}>
+          {busy ? "Prijavljanje …" : "Prijava"}
+        </button>
+      </form>
+    </AccountPanel>
   );
 }

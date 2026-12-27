@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { apiFetch } from "../auth";
 import {
   FILE_ERROR,
@@ -20,6 +20,13 @@ type Props = {
 };
 
 export default function MarkPaidDialog({ invoice, onDone, onCancel }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current!;
+    element.showModal();
+    return () => element.close();
+  }, []);
+
   const [paidOn, setPaidOn] = useState(today());
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -40,62 +47,45 @@ export default function MarkPaidDialog({ invoice, onDone, onCancel }: Props) {
     const res = await apiFetch(`/api/invoices/${invoice.id}/mark-paid`, {
       method: "POST",
       body: form,
-    });
-    setBusy(false);
+    }).catch(() => null);
+    if (!res) {
+      setBusy(false);
+      return setError("Plačila ni bilo mogoče shraniti. Poskusite znova.");
+    }
     if (res.ok) return onDone();
 
     const body = await res.json().catch(() => ({}));
+    setBusy(false);
     setError(
       body.details?.paidOn?.[0] ?? body.error ?? `Napaka (HTTP ${res.status})`,
     );
   }
 
   return (
-    <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        background: "rgba(0,0,0,0.4)",
-        display: "grid",
-        placeItems: "center",
+    <dialog
+      ref={dialog}
+      onCancel={(event) => {
+        if (busy) event.preventDefault();
+        else onCancel();
       }}
+      aria-labelledby="payment-title"
     >
-      <form
-        role="dialog"
-        aria-label="Označi kot plačano"
-        onSubmit={handleSubmit}
-        style={{
-          background: "white",
-          padding: 24,
-          borderRadius: 8,
-          display: "grid",
-          gap: 8,
-          minWidth: 320,
-        }}
-      >
-        <h2 style={{ margin: 0 }}>Označi kot plačano</h2>
-        <dl
-          style={{
-            display: "grid",
-            gridTemplateColumns: "auto 1fr",
-            gap: "4px 12px",
-          }}
-        >
+      <form onSubmit={handleSubmit}>
+        <h2 id="payment-title">Označi kot plačano</h2>
+        <dl>
           <dt>Stranka</dt>
-          <dd style={{ margin: 0 }}>{invoice.client.name}</dd>
+          <dd>{invoice.client.name}</dd>
           <dt>Izdajatelj</dt>
-          <dd style={{ margin: 0 }}>{invoice.issuerName}</dd>
+          <dd>{invoice.issuerName}</dd>
           <dt>Znesek</dt>
-          <dd style={{ margin: 0 }}>
-            {formatAmount(invoice.amount, invoice.currency)}
-          </dd>
+          <dd>{formatAmount(invoice.amount, invoice.currency)}</dd>
           <dt>IBAN</dt>
-          <dd style={{ margin: 0 }}>{invoice.issuerIban}</dd>
+          <dd>{invoice.issuerIban}</dd>
           <dt>Sklic</dt>
-          <dd style={{ margin: 0 }}>{invoice.paymentReference ?? "–"}</dd>
+          <dd>{invoice.paymentReference ?? "–"}</dd>
         </dl>
 
-        <label style={{ display: "grid", gap: 2 }}>
+        <label>
           Datum plačila *
           <input
             type="date"
@@ -105,7 +95,7 @@ export default function MarkPaidDialog({ invoice, onDone, onCancel }: Props) {
             required
           />
         </label>
-        <label style={{ display: "grid", gap: 2 }}>
+        <label>
           Potrdilo banke (neobvezno)
           <input
             type="file"
@@ -114,16 +104,16 @@ export default function MarkPaidDialog({ invoice, onDone, onCancel }: Props) {
           />
         </label>
 
-        {error && <p style={{ color: "crimson", margin: 0 }}>{error}</p>}
-        <div style={{ display: "flex", gap: 8 }}>
+        {error && <p role="alert">{error}</p>}
+        <div className="actions">
           <button type="submit" disabled={busy}>
             {busy ? "Shranjevanje …" : "Potrdi plačilo"}
           </button>
-          <button type="button" onClick={onCancel}>
+          <button type="button" onClick={onCancel} disabled={busy}>
             Prekliči
           </button>
         </div>
       </form>
-    </div>
+    </dialog>
   );
 }

@@ -70,17 +70,24 @@ export default function ReviewPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    apiFetch(`/api/invoices/${id}`).then(async (res) => {
-      if (!res.ok)
-        return setError("Račun ne obstaja ali do njega nimate dostopa.");
-      const body: InvoiceDetail = await res.json();
-      setInvoice(body);
-      setForm(toForm(body));
-    });
+    apiFetch(`/api/invoices/${id}`)
+      .then(async (res) => {
+        if (!res.ok)
+          return setError("Račun ne obstaja ali do njega nimate dostopa.");
+        const body: InvoiceDetail = await res.json();
+        setInvoice(body);
+        setForm(toForm(body));
+      })
+      .catch(() => setError("Računa ni bilo mogoče naložiti."));
   }, [id]);
 
-  if (error && !invoice) return <p>{error}</p>;
-  if (!invoice || !form) return <p>Nalaganje …</p>;
+  if (error && !invoice) return <p role="alert">{error}</p>;
+  if (!invoice || !form)
+    return (
+      <p role="status" className="loading">
+        Nalaganje …
+      </p>
+    );
 
   const original = invoice.documents
     .filter((d) => d.kind === "ORIGINAL")
@@ -98,7 +105,9 @@ export default function ReviewPage() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(form),
-    });
+    }).catch(() => null);
+    if (!res)
+      return setError("Podatkov ni bilo mogoče shraniti. Poskusite znova.");
     if (res.ok) {
       return navigate("/review", {
         state: {
@@ -126,8 +135,8 @@ export default function ReviewPage() {
         <Link to="/review">← V pregledu</Link>
       </p>
       <h1>Pregled računa – {invoice.client.name}</h1>
-      <div style={{ display: "flex", gap: 24, flexWrap: "wrap" }}>
-        <div style={{ flex: "1 1 480px" }}>
+      <div className="review-grid">
+        <div className="panel preview">
           {original ? (
             <>
               <p>
@@ -138,45 +147,36 @@ export default function ReviewPage() {
               <DocumentViewer invoiceId={invoice.id} document={original} />
             </>
           ) : (
-            <p>Račun nima izvirnika.</p>
+            <p className="empty">Račun nima izvirnika.</p>
           )}
         </div>
 
-        <form
-          onSubmit={handleConfirm}
-          style={{
-            flex: "1 1 320px",
-            display: "grid",
-            gap: 8,
-            alignContent: "start",
-          }}
-        >
+        <form onSubmit={handleConfirm} className="panel">
           {FIELDS.map(({ key, label, type }) => {
             const confidence = invoice.extractionConfidence?.[snake(key)];
             const low = confidence !== undefined && confidence < LOW_CONFIDENCE;
             return (
-              <label key={key} style={{ display: "grid", gap: 2 }}>
+              <label key={key}>
                 {label}
                 <input
                   type={type ?? "text"}
                   value={form[key]}
                   disabled={!editable}
                   onChange={(e) => setForm({ ...form, [key]: e.target.value })}
-                  style={{ background: low ? "#fff3b0" : undefined }}
+                  className={low ? "warning" : undefined}
+                  aria-invalid={!!errors[key]}
                 />
                 {low && (
-                  <small style={{ color: "#8a6d00" }}>
+                  <small className="warning-text">
                     Nizka zanesljivost branja – preverite na izvirniku
                   </small>
                 )}
-                {errors[key] && (
-                  <small style={{ color: "crimson" }}>{errors[key]}</small>
-                )}
+                {errors[key] && <small className="error">{errors[key]}</small>}
               </label>
             );
           })}
 
-          {error && <p style={{ color: "crimson" }}>{error}</p>}
+          {error && <p role="alert">{error}</p>}
           {editable ? (
             <button type="submit">Potrdi podatke</button>
           ) : (

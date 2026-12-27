@@ -1,3 +1,4 @@
+import AccountPanel from "../components/AccountPanel";
 import { useLayoutEffect, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import FormField from "../components/FormField";
@@ -120,14 +121,10 @@ export default function RegisterPage() {
   }
 
   return (
-    <main style={{ maxWidth: 360, margin: "64px auto", padding: "0 16px" }}>
+    <AccountPanel>
       <h1>Aktivacija računa</h1>
       {validToken ? (
-        <form
-          onSubmit={handleSubmit}
-          noValidate
-          style={{ display: "grid", gap: 8 }}
-        >
+        <form onSubmit={handleSubmit} noValidate>
           {fields.map(({ name, ...field }) => (
             <FormField
               key={name}
@@ -141,11 +138,7 @@ export default function RegisterPage() {
               }
             />
           ))}
-          {message && (
-            <p role="alert" style={{ color: "crimson", margin: 0 }}>
-              {message}
-            </p>
-          )}
+          {message && <p role="alert">{message}</p>}
           <button type="submit" disabled={busy}>
             {busy ? "Aktiviranje …" : "Aktiviraj račun"}
           </button>
@@ -156,6 +149,6 @@ export default function RegisterPage() {
       <p>
         <Link to="/login">Na prijavo</Link>
       </p>
-    </main>
+    </AccountPanel>
   );
 }

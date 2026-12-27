@@ -48,15 +48,20 @@ function DocumentPreview({ invoiceId, document, printable = false }: Props) {
     };
   }, [invoiceId, document.id]);
 
-  if (error) return <p>Datoteke ni mogoče naložiti.</p>;
-  if (!url) return <p>Nalaganje datoteke …</p>;
+  if (error) return <p role="alert">Datoteke ni mogoče naložiti.</p>;
+  if (!url)
+    return (
+      <p className="loading" role="status">
+        Nalaganje datoteke …
+      </p>
+    );
 
   // The browser's PDF viewer has its own zoom
   if (document.mimeType === "application/pdf") {
     return (
       <>
         {printable && (
-          <p style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+          <p className="actions">
             <a
               className="button"
               href={url}
@@ -80,7 +85,7 @@ function DocumentPreview({ invoiceId, document, printable = false }: Props) {
         <iframe
           src={url}
           title={document.originalFilename}
-          style={{ width: "100%", height: "80vh", border: "1px solid #ccc" }}
+          className="pdf-preview"
         />
       </>
     );
@@ -90,15 +95,26 @@ function DocumentPreview({ invoiceId, document, printable = false }: Props) {
     <div
       className={printable && imageReady ? "invoice-print-image" : undefined}
     >
-      <div
-        className="invoice-print-controls"
-        style={{ display: "flex", gap: 8, marginBottom: 8 }}
-      >
-        <button onClick={() => setZoom(Math.max(0.5, zoom - 0.25))}>−</button>
+      <div className="invoice-print-controls">
+        <button
+          aria-label="Pomanjšaj"
+          onClick={() => setZoom(Math.max(0.5, zoom - 0.25))}
+        >
+          −
+        </button>
         <span>{Math.round(zoom * 100)} %</span>
-        <button onClick={() => setZoom(Math.min(4, zoom + 0.25))}>+</button>
+        <button
+          aria-label="Povečaj"
+          onClick={() => setZoom(Math.min(4, zoom + 0.25))}
+        >
+          +
+        </button>
         {printable && (
-          <button disabled={!imageReady} onClick={() => window.print()}>
+          <button
+            className="primary"
+            disabled={!imageReady}
+            onClick={() => window.print()}
+          >
             Natisni
           </button>
         )}
